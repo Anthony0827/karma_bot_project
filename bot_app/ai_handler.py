@@ -67,23 +67,24 @@ class AIHandler:
         }
         
         # Detectar preguntas (usuario pide ayuda)
-        palabras_pregunta = ['qué', 'que', 'cual', 'cuál', 'cómo', 'como', 'formato', 'necesitas', 'quieres', 'ejemplo']
+        palabras_pregunta = ['qué', 'que', 'cual', 'cuál', 'cómo', 'como', 'formato', 'necesitas', 'quieres', 'ejemplo', 'dime']
         if '?' in texto or any(palabra in texto_lower for palabra in palabras_pregunta):
             analisis['es_pregunta'] = True
             return analisis
         
         # Detectar confusión
-        palabras_confusion = ['no se', 'no sé', 'eh', 'respondeme', 'respóndeme', 'dime', 'ayuda', 'entiendo']
+        palabras_confusion = ['no se', 'no sé', 'eh', 'respondeme', 'respóndeme', 'ayuda', 'entiendo']
         if any(palabra in texto_lower for palabra in palabras_confusion):
             analisis['es_confusion'] = True
             return analisis
         
         # Validar según tipo de dato
         if tipo_dato == 'nombre':
-            # Palabras inválidas
-            if any(palabra in texto_lower for palabra in ['hola', 'hi', 'hello', 'bueno', 'vale', 'ok']):
+            # Respuestas que NO son nombres
+            respuestas_invalidas = ['si', 'sí', 'claro', 'vale', 'ok', 'hola', 'hi', 'bueno']
+            if texto_lower in respuestas_invalidas:
                 analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'saludo_no_nombre'
+                analisis['tipo_error'] = 'respuesta_no_nombre'
                 return analisis
             
             # Números
@@ -92,60 +93,99 @@ class AIHandler:
                 analisis['tipo_error'] = 'numero_no_nombre'
                 return analisis
             
-            # Muy corto/largo
+            # Muy corto (1 letra) o muy largo
             if len(texto) < 2 or len(texto) > 30:
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'longitud_invalida'
                 return analisis
             
+            # Debe ser solo letras
+            if not texto.replace(' ', '').isalpha():
+                analisis['error_obvio'] = True
+                analisis['tipo_error'] = 'contiene_caracteres_raros'
+                return analisis
+            
             # Parece válido
-            if texto.replace(' ', '').isalpha():
-                analisis['parece_valido'] = True
+            analisis['parece_valido'] = True
         
         elif tipo_dato == 'apellidos':
-            # Es número (común: dan teléfono por error)
+            # Es número (dan teléfono)
             if texto.isdigit() or len(re.sub(r'[^\d]', '', texto)) > 6:
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'numero_no_apellido'
                 return analisis
             
+            # Muy corto
+            if len(texto) < 2:
+                analisis['error_obvio'] = True
+                analisis['tipo_error'] = 'muy_corto'
+                return analisis
+            
+            # Debe ser letras
+            if not texto.replace(' ', '').replace('-', '').isalpha():
+                analisis['error_obvio'] = True
+                analisis['tipo_error'] = 'contiene_caracteres_raros'
+                return analisis
+            
             # Parece válido
-            if texto.replace(' ', '').replace('-', '').isalpha() and len(texto) >= 2:
-                analisis['parece_valido'] = True
+            analisis['parece_valido'] = True
         
         elif tipo_dato == 'telefono':
             # Palabras en vez de números
-            if any(palabra in texto_lower for palabra in ['gato', 'perro', 'casa', 'mío', 'personal', 'trabajo']):
+            palabras_comunes = ['gato', 'perro', 'casa', 'mío', 'personal', 'trabajo', 'calle', 'marlos']
+            if any(palabra in texto_lower for palabra in palabras_comunes):
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'palabra_no_numero'
                 return analisis
             
-            # Validar longitud
+            # Limpiar números
             tel = re.sub(r'[^\d+]', '', texto)
-            if 7 <= len(tel) <= 15:
-                analisis['parece_valido'] = True
-                analisis['tel_limpio'] = tel
-            else:
+            
+            # Muy pocos o muchos dígitos
+            if len(tel) < 7 or len(tel) > 15:
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'longitud_telefono'
+                return analisis
+            
+            # Parece válido
+            analisis['parece_valido'] = True
+            analisis['tel_limpio'] = tel
         
         elif tipo_dato == 'direccion':
-            # Es email (común)
+            # Es email
             if '@' in texto:
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'email_no_direccion'
                 return analisis
             
-            # Muy corto
-            if len(texto) < 10:
+            # Es solo números (teléfono)
+            if texto.isdigit():
+                analisis['error_obvio'] = True
+                analisis['tipo_error'] = 'numero_no_direccion'
+                return analisis
+            
+            # Palabras sueltas sin sentido
+            if len(texto.split()) == 1 and len(texto) < 10:
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'direccion_muy_corta'
                 return analisis
             
-            # Sin número de calle
+            # Debe tener números (número de calle)
             if not any(c.isdigit() for c in texto):
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'sin_numero_calle'
+                return analisis
+            
+            # Debe tener letras
+            if not any(c.isalpha() for c in texto):
+                analisis['error_obvio'] = True
+                analisis['tipo_error'] = 'sin_letras'
+                return analisis
+            
+            # Muy corto para ser dirección
+            if len(texto) < 10:
+                analisis['error_obvio'] = True
+                analisis['tipo_error'] = 'direccion_muy_corta'
                 return analisis
             
             # Parece válido
@@ -158,12 +198,14 @@ class AIHandler:
                 analisis['es_negativa'] = True
                 return analisis
             
-            # Validar formato
-            if '@' in texto and '.' in texto.split('@')[-1]:
-                analisis['parece_valido'] = True
-            else:
+            # Validar formato email
+            if '@' not in texto or '.' not in texto.split('@')[-1]:
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'formato_email_invalido'
+                return analisis
+            
+            # Parece válido
+            analisis['parece_valido'] = True
         
         return analisis
     

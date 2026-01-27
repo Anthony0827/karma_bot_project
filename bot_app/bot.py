@@ -137,16 +137,17 @@ class TelegramBot:
     # ------------------------------------------------------------------
 
     async def _procesar_nombre(self, update, context, mensaje, usuario):
-        resultado = self.ai_handler.validar_dato("nombre", mensaje)
+        resultado = self.ai_handler.validar_dato('nombre', mensaje)
         logger.info(f"IA NOMBRE → {resultado}")
 
-        if resultado.get("es_valido") and resultado.get("dato_extraido"):
-            usuario.nombre = resultado["dato_extraido"]
-
+        # CRÍTICO: Solo avanzar si HAY dato extraído
+        if resultado.get('es_valido') and resultado.get('dato_extraido'):
+            usuario.nombre = resultado['dato_extraido']
             self.excel_manager.agregar_usuario(usuario.to_dict())
-            context.user_data["estado"] = self.ESTADOS["ESPERANDO_APELLIDOS"]
+            context.user_data['estado'] = self.ESTADOS['ESPERANDO_APELLIDOS']
+            logger.info(f"✅ NOMBRE GUARDADO: {usuario.nombre}")
 
-        await update.message.reply_text(resultado["respuesta_bot"])
+        await update.message.reply_text(resultado['respuesta_bot'])
 
     async def _procesar_apellidos(self, update, context, mensaje, usuario):
         resultado = self.ai_handler.validar_dato("apellidos", mensaje)
@@ -173,16 +174,17 @@ class TelegramBot:
         await update.message.reply_text(resultado["respuesta_bot"])
 
     async def _procesar_direccion(self, update, context, mensaje, usuario):
-        resultado = self.ai_handler.validar_dato("direccion", mensaje)
+        resultado = self.ai_handler.validar_dato('direccion', mensaje)
         logger.info(f"IA DIRECCIÓN → {resultado}")
 
-        if resultado.get("es_valido") and resultado.get("dato_extraido"):
-            usuario.direccion = resultado["dato_extraido"]
-
+        # CRÍTICO: Solo avanzar si HAY dato extraído
+        if resultado.get('es_valido') and resultado.get('dato_extraido'):
+            usuario.direccion = resultado['dato_extraido']
             self.excel_manager.agregar_usuario(usuario.to_dict())
-            context.user_data["estado"] = self.ESTADOS["ESPERANDO_EMAIL"]
+            context.user_data['estado'] = self.ESTADOS['ESPERANDO_EMAIL']
+            logger.info(f"✅ DIRECCIÓN GUARDADA: {usuario.direccion}")
 
-        await update.message.reply_text(resultado["respuesta_bot"])
+        await update.message.reply_text(resultado['respuesta_bot'])
 
     async def _procesar_email(self, update, context, mensaje, usuario):
         resultado = self.ai_handler.validar_dato("email", mensaje)
