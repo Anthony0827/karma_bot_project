@@ -47,7 +47,7 @@ class AIHandler:
         
         try:
             response = self.client.chat.completions.create(
-                model="gpt-4o-mini",  # Modelo económico y rápido
+                model="gpt-5-nano",  # Modelo más económico y rápido de OpenAI
                 messages=[
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": f"Respuesta del usuario: {respuesta_usuario}"}

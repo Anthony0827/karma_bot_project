@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Karma Agencia Bot</title>
+    
+    <!-- Tailwind CSS desde CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome para iconos -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* Animaciones personalizadas */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        
+        /* Estilos para la tabla responsiva */
+        .table-scroll {
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    
+    <!-- Header -->
+    <header class="bg-white shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <div class="flex justify-between items-center">
+                <div>
+                    <h1 class="text-3xl font-bold text-gray-900">
+                        <i class="fas fa-robot text-indigo-600"></i>
+                        Karma Agencia - Dashboard
+                    </h1>
+                    <p class="text-gray-600 mt-1">Sistema de gestión de usuarios capturados por IA</p>
+                </div>
+                <button onclick="exportarExcel()" class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg shadow-md transition duration-200 flex items-center gap-2">
+                    <i class="fas fa-file-excel"></i>
+                    Exportar Excel
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Estadísticas -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <!-- Total usuarios -->
+            <div class="bg-white rounded-xl shadow-md p-6 fade-in">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-500 text-sm font-medium">Total Usuarios</p>
+                        <p class="text-3xl font-bold text-gray-900 mt-2">{{ total_usuarios }}</p>
+                    </div>
+                    <div class="bg-blue-100 p-4 rounded-full">
+                        <i class="fas fa-users text-blue-600 text-2xl"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Usuarios completos -->
+            <div class="bg-white rounded-xl shadow-md p-6 fade-in">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-500 text-sm font-medium">Datos Completos</p>
+                        <p class="text-3xl font-bold text-green-600 mt-2">{{ usuarios_completos }}</p>
+                    </div>
+                    <div class="bg-green-100 p-4 rounded-full">
+                        <i class="fas fa-check-circle text-green-600 text-2xl"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Usuarios pendientes -->
+            <div class="bg-white rounded-xl shadow-md p-6 fade-in">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-500 text-sm font-medium">Pendientes</p>
+                        <p class="text-3xl font-bold text-orange-600 mt-2">{{ usuarios_pendientes }}</p>
+                    </div>
+                    <div class="bg-orange-100 p-4 rounded-full">
+                        <i class="fas fa-clock text-orange-600 text-2xl"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filtros y búsqueda -->
+        <div class="bg-white rounded-xl shadow-md p-6 mb-6">
+            <div class="flex flex-col md:flex-row gap-4">
+                <div class="flex-1">
+                    <input 
+                        type="text" 
+                        id="searchInput" 
+                        placeholder="🔍 Buscar por nombre, apellidos, teléfono..."
+                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                        onkeyup="filtrarTabla()"
+                    >
+                </div>
+                <select 
+                    id="filtroEstado" 
+                    class="px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    onchange="filtrarTabla()"
+                >
+                    <option value="todos">Todos los estados</option>
+                    <option value="completos">Datos completos</option>
+                    <option value="pendientes">Pendientes</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Tabla de usuarios -->
+        <div class="bg-white rounded-xl shadow-md overflow-hidden">
+            <div class="table-scroll">
+                <table class="min-w-full divide-y divide-gray-200" id="tablaUsuarios">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="ordenarTabla(0)">
+                                ID <i class="fas fa-sort text-gray-400"></i>
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="ordenarTabla(1)">
+                                Usuario Telegram <i class="fas fa-sort text-gray-400"></i>
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="ordenarTabla(2)">
+                                Nombre <i class="fas fa-sort text-gray-400"></i>
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="ordenarTabla(3)">
+                                Apellidos <i class="fas fa-sort text-gray-400"></i>
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="ordenarTabla(4)">
+                                Teléfono <i class="fas fa-sort text-gray-400"></i>
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                Dirección
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                Email
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="ordenarTabla(7)">
+                                Estado <i class="fas fa-sort text-gray-400"></i>
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="ordenarTabla(8)">
+                                Fecha <i class="fas fa-sort text-gray-400"></i>
+                            </th>
+                            <th class="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                Acciones
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        {% for usuario in usuarios %}
+                        <tr class="hover:bg-gray-50 transition duration-150" data-estado="{% if usuario.datos_completos %}completo{% else %}pendiente{% endif %}">
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                {{ usuario.id }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                <i class="fab fa-telegram text-blue-500"></i>
+                                @{{ usuario.telegram_username }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                {{ usuario.nombre|default:"—" }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                {{ usuario.apellidos|default:"—" }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                <i class="fas fa-phone text-green-500"></i>
+                                {{ usuario.telefono|default:"—" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-900 max-w-xs truncate">
+                                {{ usuario.direccion|default:"—" }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                {{ usuario.email|default:"—" }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                {% if usuario.datos_completos %}
+                                <span class="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
+                                    <i class="fas fa-check mr-1"></i> Completo
+                                </span>
+                                {% else %}
+                                <span class="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-orange-100 text-orange-800">
+                                    <i class="fas fa-clock mr-1"></i> Pendiente
+                                </span>
+                                {% endif %}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                {{ usuario.fecha_creacion }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                                <button onclick="editarUsuario({{ usuario.id }})" class="text-indigo-600 hover:text-indigo-900 mr-3">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button onclick="eliminarUsuario({{ usuario.id }}, '@{{ usuario.telegram_username }}')" class="text-red-600 hover:text-red-900">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="10" class="px-6 py-12 text-center text-gray-500">
+                                <i class="fas fa-inbox text-4xl mb-4"></i>
+                                <p class="text-lg">No hay usuarios registrados aún</p>
+                                <p class="text-sm">Los usuarios aparecerán aquí cuando interactúen con el bot</p>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Edición -->
+    <div id="modalEditar" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl shadow-2xl p-8 max-w-2xl w-full mx-4 fade-in">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-bold text-gray-900">
+                    <i class="fas fa-edit text-indigo-600"></i>
+                    Editar Usuario
+                </h2>
+                <button onclick="cerrarModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times text-2xl"></i>
+                </button>
+            </div>
+            
+            <form id="formEditar" onsubmit="guardarEdicion(event)">
+                <input type="hidden" id="editUsuarioId">
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Nombre</label>
+                        <input type="text" id="editNombre" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Apellidos</label>
+                        <input type="text" id="editApellidos" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Teléfono</label>
+                        <input type="text" id="editTelefono" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Email</label>
+                        <input type="email" id="editEmail" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Dirección</label>
+                        <textarea id="editDireccion" required rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"></textarea>
+                    </div>
+                </div>
+                
+                <div class="flex gap-4 mt-6">
+                    <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-lg font-medium transition duration-200">
+                        <i class="fas fa-save mr-2"></i>
+                        Guardar Cambios
+                    </button>
+                    <button type="button" onclick="cerrarModal()" class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-700 py-3 rounded-lg font-medium transition duration-200">
+                        Cancelar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script>
+        // Obtener CSRF token de Django
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+        const csrftoken = getCookie('csrftoken');
+
+        // Filtrar tabla por búsqueda y estado
+        function filtrarTabla() {
+            const searchInput = document.getElementById('searchInput').value.toLowerCase();
+            const filtroEstado = document.getElementById('filtroEstado').value;
+            const tabla = document.getElementById('tablaUsuarios');
+            const filas = tabla.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
+
+            for (let i = 0; i < filas.length; i++) {
+                const fila = filas[i];
+                const textoFila = fila.textContent.toLowerCase();
+                const estadoFila = fila.getAttribute('data-estado');
+                
+                let mostrarPorTexto = textoFila.includes(searchInput);
+                let mostrarPorEstado = true;
+                
+                if (filtroEstado === 'completos') {
+                    mostrarPorEstado = estadoFila === 'completo';
+                } else if (filtroEstado === 'pendientes') {
+                    mostrarPorEstado = estadoFila === 'pendiente';
+                }
+                
+                fila.style.display = (mostrarPorTexto && mostrarPorEstado) ? '' : 'none';
+            }
+        }
+
+        // Ordenar tabla por columna
+        let ordenAscendente = true;
+        function ordenarTabla(columna) {
+            const tabla = document.getElementById('tablaUsuarios');
+            const tbody = tabla.getElementsByTagName('tbody')[0];
+            const filas = Array.from(tbody.getElementsByTagName('tr'));
+            
+            filas.sort((a, b) => {
+                const aTexto = a.cells[columna].textContent.trim();
+                const bTexto = b.cells[columna].textContent.trim();
+                
+                if (ordenAscendente) {
+                    return aTexto.localeCompare(bTexto);
+                } else {
+                    return bTexto.localeCompare(aTexto);
+                }
+            });
+            
+            filas.forEach(fila => tbody.appendChild(fila));
+            ordenAscendente = !ordenAscendente;
+        }
+
+        // Editar usuario
+        async function editarUsuario(id) {
+            try {
+                const response = await fetch(`/usuario/${id}/`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    const usuario = data.usuario;
+                    document.getElementById('editUsuarioId').value = id;
+                    document.getElementById('editNombre').value = usuario.nombre;
+                    document.getElementById('editApellidos').value = usuario.apellidos;
+                    document.getElementById('editTelefono').value = usuario.telefono;
+                    document.getElementById('editDireccion').value = usuario.direccion;
+                    document.getElementById('editEmail').value = usuario.email || '';
+                    
+                    document.getElementById('modalEditar').classList.remove('hidden');
+                }
+            } catch (error) {
+                alert('Error al cargar los datos del usuario');
+            }
+        }
+
+        // Guardar edición
+        async function guardarEdicion(event) {
+            event.preventDefault();
+            
+            const id = document.getElementById('editUsuarioId').value;
+            const datos = {
+                nombre: document.getElementById('editNombre').value,
+                apellidos: document.getElementById('editApellidos').value,
+                telefono: document.getElementById('editTelefono').value,
+                direccion: document.getElementById('editDireccion').value,
+                email: document.getElementById('editEmail').value,
+            };
+            
+            try {
+                const response = await fetch(`/usuario/${id}/editar/`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrftoken
+                    },
+                    body: JSON.stringify(datos)
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert('✅ Usuario actualizado correctamente');
+                    location.reload();
+                } else {
+                    alert('❌ Error: ' + result.message);
+                }
+            } catch (error) {
+                alert('❌ Error al guardar los cambios');
+            }
+        }
+
+        // Eliminar usuario
+        async function eliminarUsuario(id, username) {
+            if (!confirm(`¿Estás seguro de eliminar al usuario ${username}?`)) {
+                return;
+            }
+            
+            try {
+                const response = await fetch(`/usuario/${id}/eliminar/`, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': csrftoken
+                    }
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert('✅ ' + result.message);
+                    location.reload();
+                } else {
+                    alert('❌ ' + result.message);
+                }
+            } catch (error) {
+                alert('❌ Error al eliminar el usuario');
+            }
+        }
+
+        // Cerrar modal
+        function cerrarModal() {
+            document.getElementById('modalEditar').classList.add('hidden');
+        }
+
+        // Exportar Excel
+        function exportarExcel() {
+            window.location.href = '/exportar/';
+        }
+
+        // Cerrar modal al hacer clic fuera
+        document.getElementById('modalEditar').addEventListener('click', function(e) {
+            if (e.target === this) {
+                cerrarModal();
+            }
+        });
+    </script>
+</body>
+</html>
