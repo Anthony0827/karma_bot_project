@@ -1,7 +1,8 @@
 """
 Manejador de Inteligencia Artificial
-Integra OpenAI ChatGPT para procesar respuestas y validar datos de forma inteligente
+Valida datos usando IA semántica (GPT-5 nano)
 """
+
 from openai import OpenAI
 from django.conf import settings
 import json
@@ -9,198 +10,215 @@ import json
 
 class AIHandler:
     """
-    Clase que gestiona la interacción con la API de OpenAI
-    Valida datos y genera respuestas conversacionales naturales
+    La IA interpreta si un dato es válido y qué valor extraer.
+    NO usa response_format (no soportado aún por el SDK).
     """
-    
+
     def __init__(self):
-        """Inicializa el cliente de OpenAI con la API key"""
         self.client = OpenAI(api_key=settings.OPENAI_API_KEY)
-        
+
+    # ==========================================================
+    # MÉTODO PRINCIPAL
+    # ==========================================================
+
     def validar_dato(self, tipo_dato, respuesta_usuario, contexto=""):
-        """
-        Valida si la respuesta del usuario corresponde al tipo de dato solicitado
-        
-        Args:
-            tipo_dato: 'nombre', 'apellidos', 'telefono', 'direccion', 'email'
-            respuesta_usuario: texto que escribió el usuario
-            contexto: información adicional sobre la conversación
-            
-        Returns:
-            dict: {
-                'es_valido': bool,
-                'dato_extraido': str o None,
-                'respuesta_bot': str (mensaje para el usuario)
-            }
-        """
-        
-        # Prompt especializado según el tipo de dato
         prompts = {
-            'nombre': self._prompt_validar_nombre(),
-            'apellidos': self._prompt_validar_apellidos(),
-            'telefono': self._prompt_validar_telefono(),
-            'direccion': self._prompt_validar_direccion(),
-            'email': self._prompt_validar_email(),
+            "nombre": self._prompt_nombre(),
+            "apellidos": self._prompt_apellidos(),
+            "telefono": self._prompt_telefono(),
+            "direccion": self._prompt_direccion(),
+            "email": self._prompt_email(),
         }
-        
-        prompt = prompts.get(tipo_dato, '')
-        
+
+        prompt = prompts.get(tipo_dato)
+        if not prompt:
+            return self._fallback(tipo_dato, False)
+
         try:
-            response = self.client.chat.completions.create(
-                model="gpt-5-nano",  # Modelo más económico y rápido de OpenAI
-                messages=[
+            response = self.client.responses.create(
+                model="gpt-5-nano",
+                input=[
                     {"role": "system", "content": prompt},
-                    {"role": "user", "content": f"Respuesta del usuario: {respuesta_usuario}"}
+                    {
+                        "role": "user",
+                        "content": f"Texto del usuario: {respuesta_usuario}",
+                    },
                 ],
-                temperature=0.3,  # Respuestas más deterministas
-                max_tokens=300
+                max_output_tokens=250,
             )
-            
-            # Procesar la respuesta de la IA
-            resultado_texto = response.choices[0].message.content.strip()
-            
-            # La IA debe devolver JSON con el formato esperado
-            try:
-                resultado = json.loads(resultado_texto)
-            except json.JSONDecodeError:
-                # Si no es JSON válido, interpretamos la respuesta
-                resultado = {
-                    'es_valido': False,
-                    'dato_extraido': None,
-                    'respuesta_bot': resultado_texto
-                }
-            
-            return resultado
-            
+
+            texto = self._extraer_texto_response(response)
+            return self._parsear_json(texto, tipo_dato)
+
         except Exception as e:
-            print(f"Error en validación con IA: {e}")
+            print(f"Error IA ({tipo_dato}): {e}")
+            return self._fallback(tipo_dato, False)
+
+    # ==========================================================
+    # EXTRACCIÓN DE TEXTO (CLAVE)
+    # ==========================================================
+
+    def _extraer_texto_response(self, response):
+        """
+        Extrae texto de responses.create() de forma SEGURA.
+        """
+        textos = []
+
+        if not hasattr(response, "output"):
+            return ""
+
+        for item in response.output:
+            if item.get("type") == "message":
+                for content in item.get("content", []):
+                    if content.get("type") == "output_text":
+                        textos.append(content.get("text", ""))
+
+        return "\n".join(textos).strip()
+
+    # ==========================================================
+    # PARSEO JSON ROBUSTO
+    # ==========================================================
+
+    def _parsear_json(self, texto, tipo_dato):
+        try:
+            if not texto:
+                raise ValueError("Texto vacío")
+
+            # Recortar solo el JSON aunque venga con texto extra
+            if "{" in texto and "}" in texto:
+                texto = texto[texto.find("{") : texto.rfind("}") + 1]
+
+            data = json.loads(texto)
+
+            es_valido = bool(data.get("es_valido"))
+            dato = data.get("dato_extraido")
+            respuesta = data.get("respuesta_bot")
+
+            if not respuesta or not respuesta.strip():
+                respuesta = self._mensaje_por_defecto(tipo_dato, es_valido)
+
             return {
-                'es_valido': False,
-                'dato_extraido': None,
-                'respuesta_bot': f"Disculpe, podría repetir su {tipo_dato} por favor?"
+                "es_valido": es_valido,
+                "dato_extraido": dato,
+                "respuesta_bot": respuesta,
             }
-    
-    def _prompt_validar_nombre(self):
-        """Prompt para validar nombres"""
-        return """Eres un asistente que valida si un texto corresponde a un NOMBRE de persona.
 
-Analiza la respuesta del usuario y determina:
-1. ¿Es realmente un nombre? (no una pregunta, saludo, número, etc.)
-2. Extrae solo el nombre (sin apellidos si los mencionó)
+        except Exception:
+            return self._fallback(tipo_dato, False)
 
-Responde SOLO con un JSON válido con este formato exacto:
-{
-    "es_valido": true/false,
-    "dato_extraido": "nombre extraído" o null,
-    "respuesta_bot": "mensaje amable para el usuario"
-}
+    # ==========================================================
+    # FALLBACKS
+    # ==========================================================
 
-Ejemplos:
-- "Juan" → {"es_valido": true, "dato_extraido": "Juan", "respuesta_bot": "Perfecto, Juan. ¿Cuáles son tus apellidos?"}
-- "¿Qué necesitas?" → {"es_valido": false, "dato_extraido": null, "respuesta_bot": "Estaré encantado de ayudarte, pero primero necesito saber tu nombre. ¿Cómo te llamas?"}
-- "123" → {"es_valido": false, "dato_extraido": null, "respuesta_bot": "Eso no parece un nombre válido. Por favor, indícame tu nombre."}
+    def _fallback(self, tipo_dato, es_valido):
+        return {
+            "es_valido": es_valido,
+            "dato_extraido": None,
+            "respuesta_bot": self._mensaje_por_defecto(tipo_dato, es_valido),
+        }
 
-Sé profesional, amable y conciso."""
+    def _mensaje_por_defecto(self, tipo_dato, es_valido):
+        if es_valido:
+            mensajes = {
+                "nombre": "Perfecto. ¿Cuáles son tus apellidos?",
+                "apellidos": "Excelente. ¿Cuál es tu número de teléfono?",
+                "telefono": "Genial. ¿Cuál es tu dirección completa?",
+                "direccion": "Perfecto. ¿Tienes un correo electrónico? (Opcional)",
+                "email": "Entendido. Tus datos están siendo procesados.",
+            }
+        else:
+            mensajes = {
+                "nombre": "Por favor, indícame tu nombre real para continuar.",
+                "apellidos": "Necesito tus apellidos para continuar.",
+                "telefono": "Necesito un número de teléfono válido.",
+                "direccion": "Necesito tu dirección completa.",
+                "email": "Ese correo no parece válido. Puedes decir 'no' si no tienes.",
+            }
 
-    def _prompt_validar_apellidos(self):
-        """Prompt para validar apellidos"""
-        return """Eres un asistente que valida si un texto corresponde a APELLIDOS de persona.
+        return mensajes.get(tipo_dato, "Por favor, continúa.")
 
-Analiza la respuesta y determina:
-1. ¿Son apellidos válidos?
-2. Extrae los apellidos completos
+    # ==========================================================
+    # PROMPTS (IA = JUEZ SEMÁNTICO)
+    # ==========================================================
 
-Responde SOLO con JSON:
-{
-    "es_valido": true/false,
-    "dato_extraido": "apellidos" o null,
-    "respuesta_bot": "mensaje para el usuario"
-}
+    def _prompt_nombre(self):
+        return """
+Analiza si el texto puede razonablemente ser el NOMBRE REAL de una persona humana.
 
-Ejemplos:
-- "García López" → {"es_valido": true, "dato_extraido": "García López", "respuesta_bot": "Excelente. Ahora, ¿cuál es tu número de teléfono?"}
-- "no sé" → {"es_valido": false, "dato_extraido": null, "respuesta_bot": "Necesito tus apellidos para continuar. ¿Cuáles son?"}
-
-Sé profesional y directo."""
-
-    def _prompt_validar_telefono(self):
-        """Prompt para validar teléfonos"""
-        return """Eres un asistente que valida NÚMEROS DE TELÉFONO.
-
-Valida si el texto es un número de teléfono válido (puede tener espacios, guiones, o prefijos como +34).
-
-Responde SOLO con JSON:
-{
-    "es_valido": true/false,
-    "dato_extraido": "teléfono limpio" o null,
-    "respuesta_bot": "mensaje"
-}
-
-Ejemplos:
-- "612345678" → {"es_valido": true, "dato_extraido": "612345678", "respuesta_bot": "Perfecto. ¿Cuál es tu dirección completa?"}
-- "+34 612 34 56 78" → {"es_valido": true, "dato_extraido": "+34612345678", "respuesta_bot": "Genial. Ahora necesito tu dirección."}
-- "no tengo" → {"es_valido": false, "dato_extraido": null, "respuesta_bot": "El número de teléfono es necesario. Por favor, indícamelo."}
-
-Limpia el teléfono pero mantén el formato internacional si tiene prefijo."""
-
-    def _prompt_validar_direccion(self):
-        """Prompt para validar direcciones"""
-        return """Eres un asistente que valida DIRECCIONES POSTALES.
-
-Una dirección válida debe incluir al menos: calle/avenida, número, ciudad.
+Reglas:
+- "Luis", "Anthony" → válido
+- "Mi nombre es Luis", "Me llamo Anthony" → válido (extrae SOLO el nombre)
+- Palabras conceptuales, bromas o evasivas ("muerte", "hola", "??") → NO válido
+- Si no hay un nombre humano razonable, devuelve null
 
 Responde SOLO con JSON:
-{
-    "es_valido": true/false,
-    "dato_extraido": "dirección completa" o null,
-    "respuesta_bot": "mensaje"
-}
 
-Ejemplos:
-- "Calle Mayor 5, Madrid" → {"es_valido": true, "dato_extraido": "Calle Mayor 5, Madrid", "respuesta_bot": "Excelente. ¿Tienes un correo electrónico? (Opcional)"}
-- "en mi casa" → {"es_valido": false, "dato_extraido": null, "respuesta_bot": "Necesito tu dirección completa (calle, número, ciudad). ¿Podrías proporcionármela?"}
+{"es_valido": true/false, "dato_extraido": "Nombre" o null, "respuesta_bot": "mensaje"}
+"""
 
-Acepta direcciones completas y razonables."""
+    def _prompt_apellidos(self):
+        return """
+Analiza si el texto puede ser razonablemente APELLIDOS reales.
 
-    def _prompt_validar_email(self):
-        """Prompt para validar emails (opcional)"""
-        return """Eres un asistente que valida CORREOS ELECTRÓNICOS.
-
-El email es OPCIONAL. Si el usuario dice "no tengo", "no", "paso", etc., acepta como válido pero sin dato.
+- Puede tener uno o dos apellidos
+- No deben ser frases ni conceptos
 
 Responde SOLO con JSON:
-{
-    "es_valido": true/false,
-    "dato_extraido": "email@ejemplo.com" o null,
-    "respuesta_bot": "mensaje"
-}
 
-Ejemplos:
-- "juan@gmail.com" → {"es_valido": true, "dato_extraido": "juan@gmail.com", "respuesta_bot": "Perfecto. Tus datos están siendo procesados."}
-- "no tengo" → {"es_valido": true, "dato_extraido": null, "respuesta_bot": "Entendido. Tus datos están siendo procesados."}
-- "aaaaa" → {"es_valido": false, "dato_extraido": null, "respuesta_bot": "Ese no parece un email válido. ¿Tienes uno? (Puedes decir 'no' si no tienes)"}
+{"es_valido": true/false, "dato_extraido": "Apellidos" o null, "respuesta_bot": "mensaje"}
+"""
 
-El email es opcional pero si lo dan debe ser válido."""
+    def _prompt_telefono(self):
+        return """
+Analiza si el texto es razonablemente un NÚMERO DE TELÉFONO.
+
+- Acepta prefijos internacionales
+- Limpia espacios y guiones
+- Si no parece un teléfono real, marca como inválido
+
+Responde SOLO con JSON:
+
+{"es_valido": true/false, "dato_extraido": "telefono" o null, "respuesta_bot": "mensaje"}
+"""
+
+    def _prompt_direccion(self):
+        return """
+Analiza si el texto puede ser una DIRECCIÓN POSTAL razonable.
+
+- Debe contener calle/avenida, número y ciudad
+- Frases vagas no son válidas
+
+Responde SOLO con JSON:
+
+{"es_valido": true/false, "dato_extraido": "direccion" o null, "respuesta_bot": "mensaje"}
+"""
+
+    def _prompt_email(self):
+        return """
+Analiza si el texto es un EMAIL válido.
+
+- El email es OPCIONAL
+- Si el usuario dice que no tiene, es válido con dato_extraido null
+- Si da un email, debe tener formato válido
+
+Responde SOLO con JSON:
+
+{"es_valido": true/false, "dato_extraido": "email" o null, "respuesta_bot": "mensaje"}
+"""
+
+    # ==========================================================
+    # SALUDO
+    # ==========================================================
 
     def generar_saludo_inicial(self, nombre_usuario=""):
-        """
-        Genera un saludo inicial profesional y cálido
-        
-        Args:
-            nombre_usuario: username de Telegram si está disponible
-            
-        Returns:
-            str: mensaje de saludo
-        """
-        saludo_base = "¡Hola! Bienvenido/a."
-        
+        saludo = "¡Hola! Bienvenido/a."
         if nombre_usuario:
-            saludo_base = f"¡Hola, {nombre_usuario}! Bienvenido/a."
-        
-        mensaje = f"""{saludo_base}
+            saludo = f"¡Hola, {nombre_usuario}! Bienvenido/a."
 
-Soy el asistente virtual de Karma Agencia. Para poder ayudarte de la mejor manera, necesito recopilar algunos datos.
+        return f"""{saludo}
 
-¿Podrías decirme tu nombre, por favor?"""
-        
-        return mensaje
+Soy el asistente virtual de Karma Agencia.
+Para poder ayudarte, necesito recopilar algunos datos.
+
+¿Podrías decirme tu nombre, por favor?
+"""
