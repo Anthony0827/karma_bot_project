@@ -1,10 +1,9 @@
 """
-AIHandler - Sistema Híbrido Robusto
-Validación rápida + Respuesta 100% IA
+AIHandler - Sistema de IA Conversacional Real
+Garantiza que SIEMPRE responda la IA
 """
 from openai import OpenAI
 from django.conf import settings
-import json
 import re
 
 
@@ -15,186 +14,241 @@ class AIHandler:
         
     def validar_dato(self, tipo_dato, respuesta_usuario, contexto=""):
         """
-        Sistema de 2 fases:
-        1. Validación rápida (reglas + IA si necesario)
-        2. Respuesta SIEMPRE por IA
+        Sistema simple: IA hace TODO en una conversación natural
         """
         texto = respuesta_usuario.strip()
         
-        # FASE 1: VALIDAR (rápido y confiable)
-        es_valido, dato_extraido = self._validar_rapido(tipo_dato, texto)
+        # Llamar DIRECTAMENTE a la IA con un prompt conversacional
+        resultado = self._conversar_con_ia(tipo_dato, texto)
         
-        # FASE 2: RESPONDER (siempre con IA)
-        respuesta = self._generar_respuesta_ia(tipo_dato, texto, es_valido, dato_extraido)
-        
-        return {
-            'es_valido': es_valido,
-            'dato_extraido': dato_extraido,
-            'respuesta_bot': respuesta
-        }
+        return resultado
     
-    # ============================================================
-    # FASE 1: VALIDACIÓN RÁPIDA Y CONFIABLE
-    # ============================================================
-    
-    def _validar_rapido(self, tipo_dato, texto):
+    def _conversar_con_ia(self, tipo_dato, texto_usuario):
         """
-        Validación híbrida: reglas simples + IA para casos ambiguos
+        IA conversa de forma totalmente natural
         """
         
-        # NOMBRE
-        if tipo_dato == 'nombre':
-            # Reglas claras
-            if len(texto) < 2 or len(texto) > 30:
-                return False, None
-            if texto.lower() in ['que', '??', '???', 'hola', 'hi']:
-                return False, None
-            if texto.isdigit():
-                return False, None
-            
-            # Si parece nombre válido
-            if texto.replace(' ', '').isalpha():
-                nombre = texto.split()[0].capitalize()  # Solo primer nombre
-                return True, nombre
+        # Construir conversación natural
+        prompt_conversacion = self._construir_prompt_conversacional(tipo_dato, texto_usuario)
         
-        # APELLIDOS
-        elif tipo_dato == 'apellidos':
-            if len(texto) < 2:
-                return False, None
-            if texto.isdigit():
-                return False, None
-            
-            partes = texto.split()
-            if all(p.replace('-', '').isalpha() for p in partes):
-                return True, texto.title()
-        
-        # TELÉFONO
-        elif tipo_dato == 'telefono':
-            # Limpiar
-            tel_limpio = re.sub(r'[^\d+]', '', texto)
-            
-            # Verificar longitud
-            if 7 <= len(tel_limpio) <= 15:
-                return True, tel_limpio
-            
-            # Frases como "el mío personal" son inválidas
-            if any(palabra in texto.lower() for palabra in ['mio', 'mío', 'personal', 'casa', 'trabajo']):
-                return False, None
-        
-        # DIRECCIÓN
-        elif tipo_dato == 'direccion':
-            # NO acepta emails
-            if '@' in texto:
-                return False, None
-            
-            # NO acepta códigos raros sin sentido
-            if len(texto) < 10:
-                return False, None
-            
-            # Debe tener al menos un número
-            if not any(c.isdigit() for c in texto):
-                return False, None
-            
-            # Debe tener letras
-            if not any(c.isalpha() for c in texto):
-                return False, None
-            
-            # Si pasa todas las validaciones
-            return True, texto
-        
-        # EMAIL
-        elif tipo_dato == 'email':
-            # Acepta "no" como válido
-            if texto.lower() in ['no', 'no tengo', 'ninguno', 'paso', 'nada']:
-                return True, None
-            
-            # Valida formato email
-            if '@' in texto and '.' in texto.split('@')[-1]:
-                return True, texto.lower()
-            
-            return False, None
-        
-        # Por defecto: no válido
-        return False, None
-    
-    # ============================================================
-    # FASE 2: RESPUESTA CONVERSACIONAL CON IA
-    # ============================================================
-    
-    def _generar_respuesta_ia(self, tipo_dato, texto_usuario, es_valido, dato_extraido):
-        """
-        Genera respuesta conversacional ÚNICA usando IA
-        """
-        
-        if es_valido:
-            situacion = f"El usuario proporcionó un {tipo_dato} VÁLIDO: '{dato_extraido}'"
-            instruccion = f"""Confirma de forma natural y variada (NO uses siempre "Perfecto"):
-- Opciones: Genial/Estupendo/Perfecto/Gracias/Vale/Muy bien/Entendido
-- Añade emoji ocasionalmente
-- Pregunta por: {self._siguiente_campo(tipo_dato)}
-- SÉ BREVE (1 frase corta)"""
-        else:
-            situacion = f"El usuario escribió '{texto_usuario}' pero NO es un {tipo_dato} válido"
-            instruccion = f"""Responde con empatía pidiendo que lo proporcione correctamente:
-- Varía el mensaje (no siempre igual)
-- Sé amable y breve
-- Explica qué necesitas si es necesario"""
-        
-        prompt = f"""Eres un asistente amable de Karma Agencia.
-
-{situacion}
-
-{instruccion}
-
-Genera SOLO el mensaje (1 frase corta, natural, conversacional).
-NO incluyas JSON, NO incluyas formato, SOLO el texto del mensaje."""
-
         try:
-            response = self.client.responses.create(
-                model="gpt-5-nano",
-                input=prompt,
-                max_output_tokens=100
+            # Llamada a IA
+            response = self.client.chat.completions.create(
+                model="gpt-4o-mini",  # Modelo más estable
+                messages=[
+                    {
+                        "role": "system",
+                        "content": """Eres un asistente profesional y humano de Karma Agencia.
+                        
+Tu trabajo es:
+1. Validar si la respuesta del usuario es correcta
+2. Responder de forma natural, única y conversacional
+3. NUNCA repetir las mismas frases
+4. Ser breve pero amable
+
+IMPORTANTE: Respondes SOLO texto conversacional, NO JSON."""
+                    },
+                    {
+                        "role": "user",
+                        "content": prompt_conversacion
+                    }
+                ],
+                temperature=0.9,  # Más creatividad
+                max_tokens=150
             )
             
-            respuesta = response.output_text.strip()
+            # Obtener respuesta de IA
+            respuesta_ia = response.choices[0].message.content.strip()
             
-            # Limpiar cualquier artefacto
-            respuesta = re.sub(r'```.*?```', '', respuesta, flags=re.DOTALL)
-            respuesta = re.sub(r'\{.*?\}', '', respuesta, flags=re.DOTALL)
-            respuesta = respuesta.strip()
+            print(f"✅ IA RESPONDIÓ: {respuesta_ia}")
             
-            if len(respuesta) > 5:
-                return respuesta
-        
+            # Determinar si es válido analizando la respuesta
+            es_valido, dato_extraido = self._interpretar_validacion(tipo_dato, texto_usuario, respuesta_ia)
+            
+            return {
+                'es_valido': es_valido,
+                'dato_extraido': dato_extraido,
+                'respuesta_bot': respuesta_ia
+            }
+            
         except Exception as e:
-            print(f"⚠️ Error IA respuesta: {e}")
-        
-        # Fallback simple si IA falla
-        return self._respuesta_simple(tipo_dato, es_valido)
+            print(f"❌ ERROR CRÍTICO EN IA: {e}")
+            
+            # Validación manual de emergencia
+            es_valido, dato = self._validar_manual(tipo_dato, texto_usuario)
+            
+            return {
+                'es_valido': es_valido,
+                'dato_extraido': dato,
+                'respuesta_bot': self._generar_respuesta_emergencia(tipo_dato, es_valido)
+            }
     
-    # ============================================================
-    # UTILIDADES
-    # ============================================================
-    
-    def _siguiente_campo(self, tipo_dato_actual):
-        """Qué campo viene después"""
-        siguientes = {
-            'nombre': 'los apellidos',
-            'apellidos': 'el teléfono',
-            'telefono': 'la dirección completa (calle, número, ciudad)',
-            'direccion': 'el email (opcional, puede decir "no")',
-            'email': ''
-        }
-        return siguientes.get(tipo_dato_actual, 'el siguiente dato')
-    
-    def _respuesta_simple(self, tipo_dato, es_valido):
+    def _construir_prompt_conversacional(self, tipo_dato, texto_usuario):
         """
-        Respuesta simple de emergencia (raramente usada)
+        Construye un prompt conversacional natural
+        """
+        
+        contextos = {
+            'nombre': f"""El usuario debe darte su NOMBRE.
+El usuario respondió: "{texto_usuario}"
+
+Si es un nombre válido (Juan, María, Carlos):
+- Confirma con variedad: "Genial, [nombre]" o "Perfecto" o "Estupendo" o "Gracias"
+- Pregunta por los apellidos de forma natural
+
+Si NO es válido (???, números, preguntas):
+- Pide amablemente que te dé su nombre
+- Varía el mensaje cada vez
+
+Responde de forma natural y conversacional.""",
+
+            'apellidos': f"""El usuario debe darte sus APELLIDOS.
+El usuario respondió: "{texto_usuario}"
+
+Si son apellidos válidos (García, López Pérez):
+- Confirma con variedad
+- Pregunta por el teléfono
+
+Si NO son válidos:
+- Pide amablemente que te dé sus apellidos
+
+Responde de forma natural.""",
+
+            'telefono': f"""El usuario debe darte su TELÉFONO.
+El usuario respondió: "{texto_usuario}"
+
+Si es un teléfono válido (números de 7-15 dígitos):
+- Confirma con variedad
+- Pregunta por la dirección completa (calle, número, ciudad)
+
+Si NO es válido (frases como "el mío personal"):
+- Pide que te dé el número de teléfono
+
+Responde de forma natural.""",
+
+            'direccion': f"""El usuario debe darte su DIRECCIÓN COMPLETA.
+El usuario respondió: "{texto_usuario}"
+
+Si es una dirección válida (Calle Mayor 5, Madrid):
+- Confirma con variedad
+- Pregunta por el email (menciona que es opcional)
+
+Si NO es válida (emails, códigos raros, muy corto):
+- Pide que te dé la dirección física completa
+
+Responde de forma natural.""",
+
+            'email': f"""El usuario debe darte su EMAIL (OPCIONAL).
+El usuario respondió: "{texto_usuario}"
+
+Si dice "no" o "no tengo":
+- Acepta y confirma que sus datos están siendo procesados
+
+Si da un email válido:
+- Confirma y menciona que sus datos están siendo procesados
+
+Si el email es inválido:
+- Pide que lo corrija o diga "no" si no tiene
+
+Responde de forma natural."""
+        }
+        
+        return contextos.get(tipo_dato, f"El usuario respondió: {texto_usuario}")
+    
+    def _interpretar_validacion(self, tipo_dato, texto_usuario, respuesta_ia):
+        """
+        Interpreta si la IA consideró válido el dato
+        Analiza el tono de la respuesta
+        """
+        
+        respuesta_lower = respuesta_ia.lower()
+        
+        # Si la IA pide que repita o corriga → NO válido
+        if any(palabra in respuesta_lower for palabra in ['repite', 'podrías', 'necesito', 'por favor', 'indícame', 'dame', 'cuál es']):
+            return False, None
+        
+        # Si la IA confirma y pregunta por siguiente → VÁLIDO
+        if any(palabra in respuesta_lower for palabra in ['perfecto', 'genial', 'estupendo', 'gracias', 'vale', 'muy bien', 'excelente']):
+            # Extraer y limpiar dato
+            dato = self._extraer_dato(tipo_dato, texto_usuario)
+            return True, dato
+        
+        # Por defecto, asumir que no es válido
+        return False, None
+    
+    def _extraer_dato(self, tipo_dato, texto):
+        """
+        Extrae y limpia el dato del texto del usuario
+        """
+        texto = texto.strip()
+        
+        if tipo_dato == 'nombre':
+            nombre = texto.split()[0].capitalize()
+            return nombre
+        
+        elif tipo_dato == 'apellidos':
+            return texto.title()
+        
+        elif tipo_dato == 'telefono':
+            tel = re.sub(r'[^\d+]', '', texto)
+            return tel if len(tel) >= 7 else None
+        
+        elif tipo_dato == 'direccion':
+            return texto
+        
+        elif tipo_dato == 'email':
+            if texto.lower() in ['no', 'no tengo', 'ninguno', 'paso']:
+                return None
+            return texto.lower()
+        
+        return texto
+    
+    def _validar_manual(self, tipo_dato, texto):
+        """
+        Validación manual de emergencia
+        """
+        texto = texto.strip()
+        
+        if tipo_dato == 'nombre':
+            if texto.replace(' ', '').isalpha() and 2 <= len(texto) <= 30:
+                return True, texto.split()[0].capitalize()
+        
+        elif tipo_dato == 'apellidos':
+            if texto.replace(' ', '').replace('-', '').isalpha():
+                return True, texto.title()
+        
+        elif tipo_dato == 'telefono':
+            tel = re.sub(r'[^\d+]', '', texto)
+            if 7 <= len(tel) <= 15:
+                return True, tel
+        
+        elif tipo_dato == 'direccion':
+            if '@' not in texto and len(texto) >= 10 and any(c.isdigit() for c in texto):
+                return True, texto
+        
+        elif tipo_dato == 'email':
+            if texto.lower() in ['no', 'no tengo', 'ninguno']:
+                return True, None
+            if '@' in texto and '.' in texto.split('@')[-1]:
+                return True, texto.lower()
+        
+        return False, None
+    
+    def _generar_respuesta_emergencia(self, tipo_dato, es_valido):
+        """
+        Respuesta de emergencia si IA falla totalmente
         """
         if es_valido:
-            return f"Perfecto. ¿{self._siguiente_campo(tipo_dato)}?"
+            siguientes = {
+                'nombre': '¿Tus apellidos?',
+                'apellidos': '¿Tu teléfono?',
+                'telefono': '¿Tu dirección completa?',
+                'direccion': '¿Tu email? (Opcional)',
+                'email': 'Perfecto. Procesando tus datos.'
+            }
+            return siguientes.get(tipo_dato, 'Continuemos.')
         else:
-            return f"Por favor, indícame tu {tipo_dato}."
+            return f'Por favor, indícame tu {tipo_dato}.'
     
     def generar_saludo_inicial(self, nombre_usuario=""):
         """Saludo inicial"""
