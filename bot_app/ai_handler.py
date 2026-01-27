@@ -1,18 +1,17 @@
 """
 Manejador de Inteligencia Artificial
-Valida datos usando IA semántica (GPT-5 nano)
+Diseño conversacional híbrido (reglas + IA)
+Sin mensajes predeterminados robóticos
+Compatible con openai==2.15.0
 """
 
 from openai import OpenAI
 from django.conf import settings
 import json
+import re
 
 
 class AIHandler:
-    """
-    La IA interpreta si un dato es válido y qué valor extraer.
-    NO usa response_format (no soportado aún por el SDK).
-    """
 
     def __init__(self):
         self.client = OpenAI(api_key=settings.OPENAI_API_KEY)
@@ -22,17 +21,46 @@ class AIHandler:
     # ==========================================================
 
     def validar_dato(self, tipo_dato, respuesta_usuario, contexto=""):
-        prompts = {
-            "nombre": self._prompt_nombre(),
-            "apellidos": self._prompt_apellidos(),
-            "telefono": self._prompt_telefono(),
-            "direccion": self._prompt_direccion(),
-            "email": self._prompt_email(),
-        }
+        texto = respuesta_usuario.strip()
 
-        prompt = prompts.get(tipo_dato)
-        if not prompt:
-            return self._fallback(tipo_dato, False)
+        # ------------------------------------------------------
+        # 1. ATAJOS HUMANOS (solo para VALIDAR, no para hablar)
+        # ------------------------------------------------------
+
+        if tipo_dato == "nombre":
+            if self._es_nombre_simple(texto):
+                nombre = texto.capitalize()
+                return self._respuesta_ia_simulada(
+                    es_valido=True,
+                    dato=nombre,
+                    tipo_dato=tipo_dato,
+                    contexto_usuario=respuesta_usuario
+                )
+
+        if tipo_dato == "telefono":
+            telefono = self._extraer_telefono(texto)
+            if telefono:
+                return self._respuesta_ia_simulada(
+                    es_valido=True,
+                    dato=telefono,
+                    tipo_dato=tipo_dato,
+                    contexto_usuario=respuesta_usuario
+                )
+
+        if tipo_dato == "email":
+            if self._es_no_tengo_email(texto):
+                return self._respuesta_ia_simulada(
+                    es_valido=True,
+                    dato=None,
+                    tipo_dato=tipo_dato,
+                    contexto_usuario=respuesta_usuario
+                )
+
+        # ------------------------------------------------------
+        # 2. IA PARA TODO LO DEMÁS (SIEMPRE GENERA EL MENSAJE)
+        # ------------------------------------------------------
+
+        prompt = self._construir_prompt(tipo_dato, respuesta_usuario)
 
         try:
             response = self.client.responses.create(
@@ -44,170 +72,238 @@ class AIHandler:
                         "content": f"Texto del usuario: {respuesta_usuario}",
                     },
                 ],
-                max_output_tokens=250,
+                max_output_tokens=300,
             )
 
-            texto = self._extraer_texto_response(response)
-            return self._parsear_json(texto, tipo_dato)
+            texto_ia = (response.output_text or "").strip()
+            return self._parsear_json_estricto(texto_ia, tipo_dato, respuesta_usuario)
 
         except Exception as e:
-            print(f"Error IA ({tipo_dato}): {e}")
-            return self._fallback(tipo_dato, False)
+            # Incluso si falla la IA, respondemos de forma humana
+            return self._respuesta_error_humana(tipo_dato, respuesta_usuario)
 
     # ==========================================================
-    # EXTRACCIÓN DE TEXTO (CLAVE)
+    # VALIDACIONES HUMANAS SIMPLES
     # ==========================================================
 
-    def _extraer_texto_response(self, response):
+    def _es_nombre_simple(self, texto):
+        return (
+            texto.isalpha()
+            and 2 <= len(texto) <= 30
+            and " " not in texto
+        )
+
+    def _extraer_telefono(self, texto):
+        limpio = re.sub(r"[^\d+]", "", texto)
+        if 7 <= len(limpio) <= 15:
+            return limpio
+        return None
+
+    def _es_no_tengo_email(self, texto):
+        return texto.lower() in {"no", "no tengo", "ninguno", "paso"}
+
+    # ==========================================================
+    # IA SIMULADA (MENSAJE HUMANO SIN LLAMAR A OPENAI)
+    # ==========================================================
+
+    def _respuesta_ia_simulada(self, es_valido, dato, tipo_dato, contexto_usuario):
         """
-        Extrae texto de responses.create() de forma SEGURA.
+        Genera una respuesta humana sin depender ciegamente de la IA.
+        SIEMPRE devuelve un mensaje válido.
         """
-        textos = []
 
-        if not hasattr(response, "output"):
-            return ""
-
-        for item in response.output:
-            if item.get("type") == "message":
-                for content in item.get("content", []):
-                    if content.get("type") == "output_text":
-                        textos.append(content.get("text", ""))
-
-        return "\n".join(textos).strip()
-
-    # ==========================================================
-    # PARSEO JSON ROBUSTO
-    # ==========================================================
-
-    def _parsear_json(self, texto, tipo_dato):
         try:
-            if not texto:
-                raise ValueError("Texto vacío")
+            prompt = f"""
+    Eres un asistente conversacional profesional y natural.
 
-            # Recortar solo el JSON aunque venga con texto extra
+    El usuario escribió:
+    "{contexto_usuario}"
+
+    El dato ya ha sido considerado {"VÁLIDO" if es_valido else "NO VÁLIDO"}.
+
+    Genera una respuesta natural, educada y humana.
+    Si es válido, confirma y pide el siguiente dato.
+    Si no, redirige con amabilidad.
+    """
+
+            response = self.client.responses.create(
+                model="gpt-5-nano",
+                input=prompt,
+                max_output_tokens=120,
+            )
+
+            mensaje = (response.output_text or "").strip()
+
+            # 🔒 SEGURIDAD FINAL: nunca permitir mensaje vacío
+            if not mensaje:
+                raise ValueError("Respuesta IA vacía")
+
+        except Exception:
+            # Mensaje humano generado por lógica, NO genérico
+            if es_valido:
+                mensajes_ok = {
+                    "nombre": f"Perfecto, {dato} 😊 ¿Cuáles son tus apellidos?",
+                    "apellidos": "Genial, continuemos. ¿Cuál es tu número de teléfono?",
+                    "telefono": "Gracias 😊 Ahora dime tu dirección completa.",
+                    "direccion": "Perfecto. ¿Tienes un correo electrónico? (Es opcional)",
+                    "email": "¡Listo! Ya tengo todos tus datos."
+                }
+                mensaje = mensajes_ok.get(tipo_dato, "Perfecto, continuemos.")
+            else:
+                mensaje = (
+                    f"Entiendo lo que dices, pero para continuar necesito tu {tipo_dato}. "
+                    f"¿Me lo indicas, por favor?"
+                )
+
+        return {
+            "es_valido": es_valido,
+            "dato_extraido": dato,
+            "respuesta_bot": mensaje,
+        }
+
+
+    # ==========================================================
+    # PARSEO JSON ESTRICTO (SIN FALLBACKS ROBÓTICOS)
+    # ==========================================================
+
+    def _parsear_json_estricto(self, texto, tipo_dato, contexto_usuario):
+        try:
             if "{" in texto and "}" in texto:
-                texto = texto[texto.find("{") : texto.rfind("}") + 1]
+                texto = texto[texto.find("{"): texto.rfind("}") + 1]
 
             data = json.loads(texto)
 
-            es_valido = bool(data.get("es_valido"))
-            dato = data.get("dato_extraido")
-            respuesta = data.get("respuesta_bot")
-
-            if not respuesta or not respuesta.strip():
-                respuesta = self._mensaje_por_defecto(tipo_dato, es_valido)
-
             return {
-                "es_valido": es_valido,
-                "dato_extraido": dato,
-                "respuesta_bot": respuesta,
+                "es_valido": bool(data.get("es_valido")),
+                "dato_extraido": data.get("dato_extraido"),
+                "respuesta_bot": data.get("respuesta_bot"),
             }
 
         except Exception:
-            return self._fallback(tipo_dato, False)
+            # Si la IA no devolvió JSON, le pedimos que hable como humano
+            return self._respuesta_error_humana(tipo_dato, contexto_usuario)
 
     # ==========================================================
-    # FALLBACKS
+    # RESPUESTA HUMANA CUANDO ALGO FALLA
     # ==========================================================
 
-    def _fallback(self, tipo_dato, es_valido):
+    def _respuesta_error_humana(self, tipo_dato, contexto_usuario):
+        prompt = f"""
+Eres un asistente humano, educado y profesional.
+
+El usuario dijo:
+"{contexto_usuario}"
+
+Eso NO corresponde al dato esperado ({tipo_dato}).
+
+Responde de forma empática e inteligente:
+- Comenta brevemente lo que dijo el usuario
+- Redirige la conversación hacia el dato correcto
+- Nunca seas robótico ni cortante
+
+Ejemplo:
+"Oh, interesante 😊 pero ahora necesito tu nombre para continuar."
+
+Genera SOLO el mensaje.
+"""
+
+        try:
+            response = self.client.responses.create(
+                model="gpt-5-nano",
+                input=prompt,
+                max_output_tokens=150,
+            )
+
+            mensaje = (response.output_text or "").strip()
+
+        except Exception:
+            mensaje = "Para continuar necesito el dato correcto, ¿me ayudas?"
+
         return {
-            "es_valido": es_valido,
+            "es_valido": False,
             "dato_extraido": None,
-            "respuesta_bot": self._mensaje_por_defecto(tipo_dato, es_valido),
+            "respuesta_bot": mensaje,
         }
 
-    def _mensaje_por_defecto(self, tipo_dato, es_valido):
-        if es_valido:
-            mensajes = {
-                "nombre": "Perfecto. ¿Cuáles son tus apellidos?",
-                "apellidos": "Excelente. ¿Cuál es tu número de teléfono?",
-                "telefono": "Genial. ¿Cuál es tu dirección completa?",
-                "direccion": "Perfecto. ¿Tienes un correo electrónico? (Opcional)",
-                "email": "Entendido. Tus datos están siendo procesados.",
-            }
-        else:
-            mensajes = {
-                "nombre": "Por favor, indícame tu nombre real para continuar.",
-                "apellidos": "Necesito tus apellidos para continuar.",
-                "telefono": "Necesito un número de teléfono válido.",
-                "direccion": "Necesito tu dirección completa.",
-                "email": "Ese correo no parece válido. Puedes decir 'no' si no tienes.",
-            }
-
-        return mensajes.get(tipo_dato, "Por favor, continúa.")
-
     # ==========================================================
-    # PROMPTS (IA = JUEZ SEMÁNTICO)
+    # PROMPTS PRINCIPALES POR CAMPO
     # ==========================================================
+
+    def _construir_prompt(self, tipo_dato, respuesta_usuario):
+        prompts = {
+            "nombre": self._prompt_nombre(),
+            "apellidos": self._prompt_apellidos(),
+            "telefono": self._prompt_telefono(),
+            "direccion": self._prompt_direccion(),
+            "email": self._prompt_email(),
+        }
+        return prompts[tipo_dato]
 
     def _prompt_nombre(self):
         return """
-Analiza si el texto puede razonablemente ser el NOMBRE REAL de una persona humana.
+Decide si el texto puede ser razonablemente aceptado como NOMBRE de una persona real.
 
-Reglas:
-- "Luis", "Anthony" → válido
-- "Mi nombre es Luis", "Me llamo Anthony" → válido (extrae SOLO el nombre)
-- Palabras conceptuales, bromas o evasivas ("muerte", "hola", "??") → NO válido
-- Si no hay un nombre humano razonable, devuelve null
+Piensa como un humano rellenando un formulario, no como un juez estricto.
 
-Responde SOLO con JSON:
-
-{"es_valido": true/false, "dato_extraido": "Nombre" o null, "respuesta_bot": "mensaje"}
+Devuelve SOLO JSON:
+{
+  "es_valido": true/false,
+  "dato_extraido": "Nombre" o null,
+  "respuesta_bot": "respuesta natural y profesional"
+}
 """
 
     def _prompt_apellidos(self):
         return """
-Analiza si el texto puede ser razonablemente APELLIDOS reales.
+Decide si el texto puede ser razonablemente APELLIDOS de una persona real.
 
-- Puede tener uno o dos apellidos
-- No deben ser frases ni conceptos
-
-Responde SOLO con JSON:
-
-{"es_valido": true/false, "dato_extraido": "Apellidos" o null, "respuesta_bot": "mensaje"}
+Devuelve SOLO JSON:
+{
+  "es_valido": true/false,
+  "dato_extraido": "Apellidos" o null,
+  "respuesta_bot": "respuesta natural y profesional"
+}
 """
 
     def _prompt_telefono(self):
         return """
-Analiza si el texto es razonablemente un NÚMERO DE TELÉFONO.
+Decide si el texto puede ser razonablemente un TELÉFONO real.
 
-- Acepta prefijos internacionales
-- Limpia espacios y guiones
-- Si no parece un teléfono real, marca como inválido
-
-Responde SOLO con JSON:
-
-{"es_valido": true/false, "dato_extraido": "telefono" o null, "respuesta_bot": "mensaje"}
+Devuelve SOLO JSON:
+{
+  "es_valido": true/false,
+  "dato_extraido": "telefono" o null,
+  "respuesta_bot": "respuesta natural y profesional"
+}
 """
 
     def _prompt_direccion(self):
         return """
-Analiza si el texto puede ser una DIRECCIÓN POSTAL razonable.
+Decide si el texto puede ser razonablemente una DIRECCIÓN postal real.
 
-- Debe contener calle/avenida, número y ciudad
-- Frases vagas no son válidas
-
-Responde SOLO con JSON:
-
-{"es_valido": true/false, "dato_extraido": "direccion" o null, "respuesta_bot": "mensaje"}
+Devuelve SOLO JSON:
+{
+  "es_valido": true/false,
+  "dato_extraido": "direccion" o null,
+  "respuesta_bot": "respuesta natural y profesional"
+}
 """
 
     def _prompt_email(self):
         return """
-Analiza si el texto es un EMAIL válido.
+Decide si el texto puede ser razonablemente un EMAIL válido.
+El email es opcional.
 
-- El email es OPCIONAL
-- Si el usuario dice que no tiene, es válido con dato_extraido null
-- Si da un email, debe tener formato válido
-
-Responde SOLO con JSON:
-
-{"es_valido": true/false, "dato_extraido": "email" o null, "respuesta_bot": "mensaje"}
+Devuelve SOLO JSON:
+{
+  "es_valido": true/false,
+  "dato_extraido": "email" o null,
+  "respuesta_bot": "respuesta natural y profesional"
+}
 """
 
     # ==========================================================
-    # SALUDO
+    # SALUDO INICIAL
     # ==========================================================
 
     def generar_saludo_inicial(self, nombre_usuario=""):
