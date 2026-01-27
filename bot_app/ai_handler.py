@@ -43,8 +43,8 @@ class AIHandler:
             # Parece válido → Confirmar con IA natural
             return self._confirmar_con_ia(tipo_dato, texto, analisis)
         
-        # Caso por defecto
-        respuesta = self._pedir_aclaracion(tipo_dato, texto)
+        # Caso por defecto - ARREGLADO: Ahora usa IA para pedir aclaración
+        respuesta = self._pedir_aclaracion_con_ia(tipo_dato, texto)
         return {
             'es_valido': False,
             'dato_extraido': None,
@@ -132,7 +132,7 @@ class AIHandler:
         
         elif tipo_dato == 'telefono':
             # Palabras en vez de números
-            palabras_comunes = ['gato', 'perro', 'casa', 'mío', 'personal', 'trabajo', 'calle', 'marlos']
+            palabras_comunes = ['gato', 'perro', 'casa', 'mío', 'personal', 'trabajo', 'calle', 'marlos', 'pez', 'pescado']
             if any(palabra in texto_lower for palabra in palabras_comunes):
                 analisis['error_obvio'] = True
                 analisis['tipo_error'] = 'palabra_no_numero'
@@ -264,14 +264,24 @@ Genera SOLO el mensaje (2-3 frases máximo):"""
         Error obvio → Responder con humor/empatía
         """
         
+        nombres_campo = {
+            'nombre': 'nombre',
+            'apellidos': 'apellidos',
+            'telefono': 'número de teléfono',
+            'direccion': 'dirección física completa',
+            'email': 'email'
+        }
+        
         contextos_error = {
-            'numero_no_apellido': f'El usuario dio un número "{texto}" en vez de apellidos',
-            'palabra_no_numero': f'El usuario escribió "{texto}" (una palabra) en vez del teléfono',
-            'email_no_direccion': f'El usuario dio un email "{texto}" en vez de una dirección física',
-            'numero_no_nombre': f'El usuario dio un número "{texto}" en vez de un nombre',
+            'numero_no_apellido': f'El usuario dio un número "{texto}" cuando pedíamos apellidos',
+            'palabra_no_numero': f'El usuario escribió "{texto}" cuando pedíamos el teléfono',
+            'email_no_direccion': f'El usuario dio un email "{texto}" cuando pedíamos dirección física',
+            'numero_no_nombre': f'El usuario dio un número "{texto}" cuando pedíamos el nombre',
+            'respuesta_no_nombre': f'El usuario respondió "{texto}" cuando pedíamos su nombre',
         }
         
         contexto = contextos_error.get(analisis['tipo_error'], f'Error con "{texto}"')
+        campo_correcto = nombres_campo.get(tipo_dato, tipo_dato)
         
         prompt = f"""Eres un asistente amable y con sentido del humor de Karma Agencia.
 
@@ -281,12 +291,13 @@ TU RESPUESTA:
 - Responde con EMPATÍA y un toque de HUMOR cuando sea apropiado
 - Usa emojis ocasionalmente 😊
 - Explica el error de forma amable
-- Pide lo correcto con naturalidad
+- Pide ESPECÍFICAMENTE: {campo_correcto}
+- IMPORTANTE: NO pidas otro campo diferente
 
 Ejemplos de buen tono:
 - "Jaja, creo que te confundiste 😅 Necesito tus apellidos, no el teléfono"
 - "Ups, ese parece un email. Necesito tu dirección física (calle, número, ciudad)"
-- "Wow, '{'gato' if 'gato' in texto.lower() else texto}' es creativo 😸, pero necesito tu número de teléfono"
+- "Wow, '{texto}' es creativo 😸, pero necesito tu número de teléfono"
 
 Genera SOLO el mensaje (1-2 frases):"""
 
@@ -307,7 +318,7 @@ Genera SOLO el mensaje (1-2 frases):"""
             
         except Exception as e:
             print(f"❌ Error: {e}")
-            return f"Necesito tu {tipo_dato}. ¿Podrías proporcionármelo?"
+            return f"Necesito tu {campo_correcto}. ¿Podrías proporcionármelo?"
     
     def _confirmar_con_ia(self, tipo_dato, texto, analisis):
         """
@@ -370,11 +381,57 @@ Genera UNA respuesta única (1 frase corta):"""
                 'respuesta_bot': f"Perfecto. ¿{siguientes.get(tipo_dato, 'Continuemos')}?"
             }
     
-    def _pedir_aclaracion(self, tipo_dato, texto):
+    def _pedir_aclaracion_con_ia(self, tipo_dato, texto):
         """
-        No está claro → Pedir aclaración
+        ARREGLADO: Usa IA para pedir aclaración del campo CORRECTO
         """
-        return f"No logro identificar tu {tipo_dato}. ¿Podrías proporcionármelo de nuevo?"
+        
+        nombres_campo = {
+            'nombre': 'nombre',
+            'apellidos': 'apellidos',
+            'telefono': 'número de teléfono',
+            'direccion': 'dirección física completa',
+            'email': 'email'
+        }
+        
+        campo = nombres_campo.get(tipo_dato, tipo_dato)
+        
+        prompt = f"""Eres un asistente amable de Karma Agencia.
+
+SITUACIÓN:
+El usuario escribió: "{texto}"
+Estás pidiendo: {campo}
+No está claro si es válido.
+
+TU RESPUESTA:
+- Pide amablemente que proporcione su {campo}
+- Sé breve y directo
+- Usa un tono natural
+- IMPORTANTE: Pide SOLO {campo}, no otro campo
+
+Ejemplo:
+"No logro identificar tu {campo}. ¿Podrías dármelo de nuevo?"
+
+Genera SOLO el mensaje (1 frase corta):"""
+
+        try:
+            response = self.client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": "Eres un asistente que pide aclaraciones de forma natural."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.7,
+                max_tokens=80
+            )
+            
+            respuesta = response.choices[0].message.content.strip()
+            print(f"❓ IA ACLARACIÓN: {respuesta}")
+            return respuesta
+            
+        except Exception as e:
+            print(f"❌ Error: {e}")
+            return f"No logro identificar tu {campo}. ¿Podrías proporcionármelo de nuevo?"
     
     def _extraer_dato(self, tipo_dato, texto, analisis):
         """Extrae y limpia el dato"""
