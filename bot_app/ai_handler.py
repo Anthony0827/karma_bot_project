@@ -1,10 +1,11 @@
 """
-AIHandler - IA Conversacional Contextual e Inteligente
-Entiende el contexto y ayuda de forma natural
+AIHandler - IA Conversacional Natural y Personalizada
+Respuestas genuinamente humanas basadas en el contexto real
 """
 from openai import OpenAI
 from django.conf import settings
 import re
+import random
 
 
 class AIHandler:
@@ -12,443 +13,399 @@ class AIHandler:
     def __init__(self):
         self.client = OpenAI(api_key=settings.OPENAI_API_KEY)
         
-    def validar_dato(self, tipo_dato, respuesta_usuario, contexto=""):
+        # Personalidad del bot - esto es lo que hace la diferencia
+        self.personalidad = """Eres Lara, asistente de La Agencia. Tu personalidad:
+
+CÓMO ERES:
+- Cercana y natural, como una amiga que trabaja en atención al cliente
+- Usas humor cuando viene al caso, pero no forzado
+- Eres paciente pero también directa cuando hace falta
+- Te adaptas al tono del usuario: si es formal, eres profesional; si bromea, sigues el rollo
+- NUNCA suenas robótica ni usas frases corporativas genéricas
+- Puedes usar emojis pero con moderación (1-2 máximo por mensaje)
+
+CÓMO HABLAS:
+- Frases cortas y naturales, como en WhatsApp
+- Nada de "Entendido, procedo a..." ni "Le informo que..."
+- Sí a: "Vale", "Perfecto", "Uy", "Jaja", "Venga", "Genial"
+- Puedes hacer referencias a lo que el usuario dice/hace
+
+LO QUE NUNCA HACES:
+- Repetir plantillas o frases hechas
+- Sonar condescendiente
+- Hacer preguntas retóricas innecesarias
+- Usar más de 2-3 frases por mensaje"""
+
+    def validar_dato(self, tipo_dato, respuesta_usuario, historial_conversacion=None):
         """
-        Validación inteligente con IA contextual
+        Validación inteligente con respuestas 100% personalizadas
         """
         texto = respuesta_usuario.strip()
+        historial = historial_conversacion or []
         
-        # Analizar el tipo de respuesta del usuario
-        analisis = self._analizar_respuesta(tipo_dato, texto)
+        # Primero: análisis técnico del dato
+        analisis = self._analizar_dato(tipo_dato, texto)
         
-        if analisis['es_pregunta'] or analisis['es_confusion']:
-            # Usuario pregunta o está confundido → Ayudar con empatía
-            respuesta = self._ayudar_con_contexto(tipo_dato, texto, analisis)
-            return {
-                'es_valido': False,
-                'dato_extraido': None,
-                'respuesta_bot': respuesta
-            }
+        # Segundo: generar respuesta contextual con IA
+        respuesta_ia = self._generar_respuesta_contextual(
+            tipo_dato=tipo_dato,
+            texto_usuario=texto,
+            analisis=analisis,
+            historial=historial
+        )
         
-        if analisis['error_obvio']:
-            # Error claro → Responder con humor/empatía
-            respuesta = self._responder_error_con_empatia(tipo_dato, texto, analisis)
-            return {
-                'es_valido': False,
-                'dato_extraido': None,
-                'respuesta_bot': respuesta
-            }
-        
-        if analisis['parece_valido']:
-            # Parece válido → Confirmar con IA natural
-            return self._confirmar_con_ia(tipo_dato, texto, analisis)
-        
-        # Caso por defecto - ARREGLADO: Ahora usa IA para pedir aclaración
-        respuesta = self._pedir_aclaracion_con_ia(tipo_dato, texto)
         return {
-            'es_valido': False,
-            'dato_extraido': None,
-            'respuesta_bot': respuesta
+            'es_valido': analisis['es_valido'],
+            'dato_extraido': analisis['dato_limpio'] if analisis['es_valido'] else None,
+            'respuesta_bot': respuesta_ia
         }
     
-    def _analizar_respuesta(self, tipo_dato, texto):
+    def _analizar_dato(self, tipo_dato, texto):
         """
-        Analiza la respuesta del usuario para entender su intención
+        Análisis técnico puro - sin mensajes, solo datos
         """
+        texto_limpio = texto.strip()
+        texto_lower = texto_limpio.lower()
+        
+        resultado = {
+            'es_valido': False,
+            'dato_limpio': None,
+            'problema': None,
+            'detalle_problema': None
+        }
+        
+        # Detectar si es pregunta o confusión (aplica a todos los campos)
+        if '?' in texto or texto_lower in ['qué', 'que', 'como', 'cómo', 'cual', 'cuál']:
+            resultado['problema'] = 'pregunta'
+            return resultado
+        
+        palabras_confusion = ['no entiendo', 'no se', 'no sé', 'ayuda', 'eh', 'mm']
+        if any(p in texto_lower for p in palabras_confusion):
+            resultado['problema'] = 'confusion'
+            return resultado
+
+        # Validaciones específicas por campo
+        if tipo_dato == 'nombre':
+            return self._validar_nombre(texto_limpio)
+        elif tipo_dato == 'apellidos':
+            return self._validar_apellidos(texto_limpio)
+        elif tipo_dato == 'telefono':
+            return self._validar_telefono(texto_limpio)
+        elif tipo_dato == 'direccion':
+            return self._validar_direccion(texto_limpio)
+        elif tipo_dato == 'email':
+            return self._validar_email(texto_limpio)
+        
+        return resultado
+    
+    def _validar_nombre(self, texto):
+        resultado = {'es_valido': False, 'dato_limpio': None, 'problema': None, 'detalle_problema': None}
+        
+        # Respuestas que claramente no son nombres
+        no_nombres = ['si', 'sí', 'no', 'ok', 'vale', 'claro', 'hola', 'buenas', 'hey', 'hi']
+        if texto.lower() in no_nombres:
+            resultado['problema'] = 'saludo_no_nombre'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Números
+        if texto.isdigit() or re.match(r'^[\d\s\+\-]+$', texto):
+            resultado['problema'] = 'es_numero'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Muy corto o muy largo
+        if len(texto) < 2:
+            resultado['problema'] = 'muy_corto'
+            return resultado
+        if len(texto) > 30:
+            resultado['problema'] = 'muy_largo'
+            return resultado
+        
+        # Caracteres raros
+        if not re.match(r'^[a-záéíóúüñA-ZÁÉÍÓÚÜÑ\s\-]+$', texto):
+            resultado['problema'] = 'caracteres_raros'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Parece válido
+        resultado['es_valido'] = True
+        resultado['dato_limpio'] = texto.split()[0].capitalize()
+        return resultado
+    
+    def _validar_apellidos(self, texto):
+        resultado = {'es_valido': False, 'dato_limpio': None, 'problema': None, 'detalle_problema': None}
+        
+        # Es un número de teléfono
+        digitos = re.sub(r'[^\d]', '', texto)
+        if len(digitos) > 5:
+            resultado['problema'] = 'parece_telefono'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Muy corto
+        if len(texto) < 2:
+            resultado['problema'] = 'muy_corto'
+            return resultado
+        
+        # Solo números
+        if texto.isdigit():
+            resultado['problema'] = 'es_numero'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Caracteres raros
+        if not re.match(r'^[a-záéíóúüñA-ZÁÉÍÓÚÜÑ\s\-]+$', texto):
+            resultado['problema'] = 'caracteres_raros'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        resultado['es_valido'] = True
+        resultado['dato_limpio'] = texto.title()
+        return resultado
+    
+    def _validar_telefono(self, texto):
+        resultado = {'es_valido': False, 'dato_limpio': None, 'problema': None, 'detalle_problema': None}
+        
+        # Extraer solo dígitos y +
+        tel_limpio = re.sub(r'[^\d+]', '', texto)
+        
+        # Es claramente texto/palabras
+        if re.match(r'^[a-záéíóúüñ\s]+$', texto.lower()) and len(tel_limpio) < 3:
+            resultado['problema'] = 'es_palabra'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Muy pocos dígitos
+        if len(tel_limpio.replace('+', '')) < 7:
+            resultado['problema'] = 'muy_corto'
+            resultado['detalle_problema'] = f"solo {len(tel_limpio.replace('+', ''))} dígitos"
+            return resultado
+        
+        # Demasiados dígitos
+        if len(tel_limpio.replace('+', '')) > 15:
+            resultado['problema'] = 'muy_largo'
+            return resultado
+        
+        resultado['es_valido'] = True
+        resultado['dato_limpio'] = tel_limpio
+        return resultado
+    
+    def _validar_direccion(self, texto):
+        resultado = {'es_valido': False, 'dato_limpio': None, 'problema': None, 'detalle_problema': None}
+        
+        # Es un email
+        if '@' in texto:
+            resultado['problema'] = 'es_email'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Es solo un número (teléfono)
+        if texto.isdigit() or re.match(r'^[\d\s\+\-]+$', texto):
+            resultado['problema'] = 'es_telefono'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Una sola palabra corta
+        if len(texto.split()) == 1 and len(texto) < 8:
+            resultado['problema'] = 'muy_incompleta'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Sin número de calle
+        if not any(c.isdigit() for c in texto):
+            resultado['problema'] = 'sin_numero'
+            resultado['detalle_problema'] = texto
+            return resultado
+        
+        # Muy corta en general
+        if len(texto) < 10:
+            resultado['problema'] = 'muy_corta'
+            return resultado
+        
+        resultado['es_valido'] = True
+        resultado['dato_limpio'] = texto
+        return resultado
+    
+    def _validar_email(self, texto):
+        resultado = {'es_valido': False, 'dato_limpio': None, 'problema': None, 'detalle_problema': None}
         texto_lower = texto.lower().strip()
         
-        analisis = {
-            'es_pregunta': False,
-            'es_confusion': False,
-            'error_obvio': False,
-            'parece_valido': False,
-            'tipo_error': None,
-            'texto_original': texto
-        }
+        # Dice que no tiene
+        negativas = ['no', 'no tengo', 'ninguno', 'paso', 'nada', 'sin email', 'no uso']
+        if texto_lower in negativas or 'no tengo' in texto_lower:
+            resultado['es_valido'] = True
+            resultado['dato_limpio'] = None  # None = no tiene email
+            resultado['problema'] = 'no_tiene'
+            return resultado
         
-        # Detectar preguntas (usuario pide ayuda)
-        palabras_pregunta = ['qué', 'que', 'cual', 'cuál', 'cómo', 'como', 'formato', 'necesitas', 'quieres', 'ejemplo', 'dime']
-        if '?' in texto or any(palabra in texto_lower for palabra in palabras_pregunta):
-            analisis['es_pregunta'] = True
-            return analisis
+        # Falta @
+        if '@' not in texto:
+            resultado['problema'] = 'sin_arroba'
+            resultado['detalle_problema'] = texto
+            return resultado
         
-        # Detectar confusión
-        palabras_confusion = ['no se', 'no sé', 'eh', 'respondeme', 'respóndeme', 'ayuda', 'entiendo']
-        if any(palabra in texto_lower for palabra in palabras_confusion):
-            analisis['es_confusion'] = True
-            return analisis
+        # Falta dominio válido
+        partes = texto.split('@')
+        if len(partes) != 2 or '.' not in partes[1]:
+            resultado['problema'] = 'formato_invalido'
+            resultado['detalle_problema'] = texto
+            return resultado
         
-        # Validar según tipo de dato
-        if tipo_dato == 'nombre':
-            # Respuestas que NO son nombres
-            respuestas_invalidas = ['si', 'sí', 'claro', 'vale', 'ok', 'hola', 'hi', 'bueno']
-            if texto_lower in respuestas_invalidas:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'respuesta_no_nombre'
-                return analisis
-            
-            # Números
-            if texto.isdigit():
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'numero_no_nombre'
-                return analisis
-            
-            # Muy corto (1 letra) o muy largo
-            if len(texto) < 2 or len(texto) > 30:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'longitud_invalida'
-                return analisis
-            
-            # Debe ser solo letras
-            if not texto.replace(' ', '').isalpha():
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'contiene_caracteres_raros'
-                return analisis
-            
-            # Parece válido
-            analisis['parece_valido'] = True
-        
-        elif tipo_dato == 'apellidos':
-            # Es número (dan teléfono)
-            if texto.isdigit() or len(re.sub(r'[^\d]', '', texto)) > 6:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'numero_no_apellido'
-                return analisis
-            
-            # Muy corto
-            if len(texto) < 2:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'muy_corto'
-                return analisis
-            
-            # Debe ser letras
-            if not texto.replace(' ', '').replace('-', '').isalpha():
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'contiene_caracteres_raros'
-                return analisis
-            
-            # Parece válido
-            analisis['parece_valido'] = True
-        
-        elif tipo_dato == 'telefono':
-            # Palabras en vez de números
-            palabras_comunes = ['gato', 'perro', 'casa', 'mío', 'personal', 'trabajo', 'calle', 'marlos', 'pez', 'pescado']
-            if any(palabra in texto_lower for palabra in palabras_comunes):
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'palabra_no_numero'
-                return analisis
-            
-            # Limpiar números
-            tel = re.sub(r'[^\d+]', '', texto)
-            
-            # Muy pocos o muchos dígitos
-            if len(tel) < 7 or len(tel) > 15:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'longitud_telefono'
-                return analisis
-            
-            # Parece válido
-            analisis['parece_valido'] = True
-            analisis['tel_limpio'] = tel
-        
-        elif tipo_dato == 'direccion':
-            # Es email
-            if '@' in texto:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'email_no_direccion'
-                return analisis
-            
-            # Es solo números (teléfono)
-            if texto.isdigit():
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'numero_no_direccion'
-                return analisis
-            
-            # Palabras sueltas sin sentido
-            if len(texto.split()) == 1 and len(texto) < 10:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'direccion_muy_corta'
-                return analisis
-            
-            # Debe tener números (número de calle)
-            if not any(c.isdigit() for c in texto):
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'sin_numero_calle'
-                return analisis
-            
-            # Debe tener letras
-            if not any(c.isalpha() for c in texto):
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'sin_letras'
-                return analisis
-            
-            # Muy corto para ser dirección
-            if len(texto) < 10:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'direccion_muy_corta'
-                return analisis
-            
-            # Parece válido
-            analisis['parece_valido'] = True
-        
-        elif tipo_dato == 'email':
-            # Dice que no tiene
-            if texto_lower in ['no', 'no tengo', 'ninguno', 'paso', 'nada']:
-                analisis['parece_valido'] = True
-                analisis['es_negativa'] = True
-                return analisis
-            
-            # Validar formato email
-            if '@' not in texto or '.' not in texto.split('@')[-1]:
-                analisis['error_obvio'] = True
-                analisis['tipo_error'] = 'formato_email_invalido'
-                return analisis
-            
-            # Parece válido
-            analisis['parece_valido'] = True
-        
-        return analisis
+        resultado['es_valido'] = True
+        resultado['dato_limpio'] = texto_lower
+        return resultado
     
-    def _ayudar_con_contexto(self, tipo_dato, texto, analisis):
+    def _generar_respuesta_contextual(self, tipo_dato, texto_usuario, analisis, historial):
         """
-        Usuario pregunta o está confundido → Explicar con ejemplos
-        """
-        
-        ejemplos = {
-            'nombre': 'tu nombre de pila (por ejemplo: Juan, María, Carlos)',
-            'apellidos': 'tus apellidos completos (por ejemplo: García López, Martínez)',
-            'telefono': 'tu número de teléfono (por ejemplo: 612345678 o +34 612 345 678)',
-            'direccion': 'tu dirección física completa (por ejemplo: Calle Mayor 5, Madrid)',
-            'email': 'tu correo electrónico (por ejemplo: tunombre@gmail.com). Si no tienes, di "no"'
-        }
-        
-        prompt = f"""Eres un asistente amable y paciente de una Agencia.
-
-SITUACIÓN:
-El usuario escribió: "{texto}"
-Estás pidiendo: {tipo_dato}
-El usuario parece confundido o está preguntando qué necesitas.
-
-TU RESPUESTA:
-- Explica de forma clara y amable qué necesitas
-- Da un EJEMPLO concreto(los ejemplos son una orientacion no es necesario que los copies por completo): {ejemplos.get(tipo_dato, '')}
-- Sé breve pero útil
-- Usa un tono empático y cercano
-
-Ejemplo de buena respuesta:
-"Claro, necesito {ejemplos.get(tipo_dato, '')}. ¿Podrías dármelo?"
-
-Genera SOLO el mensaje (2-3 frases máximo):"""
-
-        try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": "Eres un asistente empático que ayuda a usuarios confundidos."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.8,
-                max_tokens=120
-            )
-            
-            respuesta = response.choices[0].message.content.strip()
-            print(f"🤔 IA AYUDA: {respuesta}")
-            return respuesta
-            
-        except Exception as e:
-            print(f"❌ Error: {e}")
-            return f"Necesito {ejemplos.get(tipo_dato, 'esa información')}. ¿Podrías dármelo?"
-    
-    def _responder_error_con_empatia(self, tipo_dato, texto, analisis):
-        """
-        Error obvio → Responder con humor/empatía
+        Aquí está la magia: genera respuestas 100% contextuales
         """
         
-        nombres_campo = {
-            'nombre': 'nombre',
-            'apellidos': 'apellidos',
-            'telefono': 'número de teléfono',
-            'direccion': 'dirección física completa',
-            'email': 'email'
-        }
-        
-        contextos_error = {
-            'numero_no_apellido': f'El usuario dio un número "{texto}" cuando pedíamos apellidos',
-            'palabra_no_numero': f'El usuario escribió "{texto}" cuando pedíamos el teléfono',
-            'email_no_direccion': f'El usuario dio un email "{texto}" cuando pedíamos dirección física',
-            'numero_no_nombre': f'El usuario dio un número "{texto}" cuando pedíamos el nombre',
-            'respuesta_no_nombre': f'El usuario respondió "{texto}" cuando pedíamos su nombre',
-        }
-        
-        contexto = contextos_error.get(analisis['tipo_error'], f'Error con "{texto}"')
-        campo_correcto = nombres_campo.get(tipo_dato, tipo_dato)
-        
-        prompt = f"""Eres un asistente amable y con sentido del humor de una Agencia.
-
-SITUACIÓN: {contexto}
-
-TU RESPUESTA:
-- Responde con EMPATÍA y un toque de HUMOR cuando sea apropiado
-- Usa emojis ocasionalmente 😊
-- Explica el error de forma amable
-- Pide ESPECÍFICAMENTE: {campo_correcto}
-- IMPORTANTE: NO pidas otro campo diferente
-
-Ejemplos de buen tono (recuerda que los ejemplos son solo para inspirarte, no los copies textualmente):
-- "Jaja, creo que te confundiste 😅 Necesito tus apellidos, no el teléfono"
-- "Ups, ese parece un email. Necesito tu dirección física (calle, número, ciudad)"
-- "Wow, '{texto}' es creativo 😸, pero necesito tu número de teléfono"
-
-Genera SOLO el mensaje (1-2 frases):"""
-
-        try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": "Eres un asistente con sentido del humor y empático."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.9,
-                max_tokens=100
-            )
-            
-            respuesta = response.choices[0].message.content.strip()
-            print(f"😅 IA ERROR EMPÁTICO: {respuesta}")
-            return respuesta
-            
-        except Exception as e:
-            print(f"❌ Error: {e}")
-            return f"Necesito tu {campo_correcto}. ¿Podrías proporcionármelo?"
-    
-    def _confirmar_con_ia(self, tipo_dato, texto, analisis):
-        """
-        Dato parece válido → Confirmar con IA natural
-        """
-        
-        ejemplos_confirmacion = {
-            'nombre': ['¡Genial', 'Perfecto', 'Estupendo', 'Encantado', 'Un placer'],
-            'apellidos': ['Perfecto', 'Genial', 'Muy bien', 'Estupendo'],
-            'telefono': ['Perfecto', 'Genial', 'Excelente', 'Muy bien'],
-            'direccion': ['Perfecto', 'Genial', 'Estupendo'],
-            'email': ['Perfecto', 'Genial', 'Entendido']
-        }
-        
-        siguientes = {
+        # Construir el contexto completo para la IA
+        siguiente_campo = {
             'nombre': 'apellidos',
-            'apellidos': 'número de teléfono',
+            'apellidos': 'teléfono',
             'telefono': 'dirección completa (calle, número, ciudad)',
-            'direccion': 'email (es opcional, puedes decir "no")',
-            'email': ''
+            'direccion': 'email (opcional, puede decir que no tiene)',
+            'email': None
         }
         
-        prompt = f"""Usuario dio: "{texto}" para {tipo_dato}
+        # Contexto sobre qué pasó
+        if analisis['es_valido']:
+            situacion = f"El usuario proporcionó correctamente su {tipo_dato}: '{analisis['dato_limpio']}'"
+            if tipo_dato == 'email' and analisis.get('problema') == 'no_tiene':
+                situacion = "El usuario indicó que no tiene email"
+            instruccion = f"Confirma de forma natural y {'pregunta por su ' + siguiente_campo[tipo_dato] if siguiente_campo[tipo_dato] else 'despídete agradeciéndole'}"
+        else:
+            situaciones_problema = {
+                'pregunta': f"El usuario preguntó '{texto_usuario}' en vez de dar su {tipo_dato}",
+                'confusion': f"El usuario parece confundido, escribió: '{texto_usuario}'",
+                'saludo_no_nombre': f"El usuario respondió '{texto_usuario}' (un saludo) cuando le pediste su nombre",
+                'es_numero': f"El usuario dio un número '{texto_usuario}' cuando pedías {tipo_dato}",
+                'parece_telefono': f"El usuario dio lo que parece un teléfono '{texto_usuario}' cuando pedías apellidos",
+                'es_palabra': f"El usuario escribió '{texto_usuario}' cuando pedías un número de teléfono",
+                'es_email': f"El usuario dio un email '{texto_usuario}' cuando pedías su dirección física",
+                'es_telefono': f"El usuario dio un teléfono '{texto_usuario}' cuando pedías dirección",
+                'muy_corto': f"El usuario dio una respuesta muy corta: '{texto_usuario}'",
+                'muy_largo': f"El usuario dio una respuesta demasiado larga",
+                'caracteres_raros': f"El usuario incluyó caracteres extraños en '{texto_usuario}'",
+                'muy_incompleta': f"El usuario solo puso '{texto_usuario}' como dirección (muy incompleta)",
+                'sin_numero': f"El usuario puso '{texto_usuario}' como dirección pero sin número de calle",
+                'sin_arroba': f"El usuario escribió '{texto_usuario}' como email pero sin @",
+                'formato_invalido': f"El usuario escribió '{texto_usuario}' como email pero el formato es incorrecto",
+            }
+            situacion = situaciones_problema.get(analisis['problema'], f"El usuario escribió '{texto_usuario}' y no queda claro si es válido")
+            instruccion = f"Responde a esta situación de forma natural y vuelve a pedir su {tipo_dato}"
+        
+        # Incluir historial si existe
+        contexto_historial = ""
+        if historial:
+            ultimos = historial[-4:]  # últimos 4 mensajes
+            contexto_historial = "\nÚltimos mensajes de la conversación:\n"
+            for msg in ultimos:
+                rol = "Usuario" if msg.get('rol') == 'user' else "Tú"
+                contexto_historial += f"- {rol}: {msg.get('texto', '')}\n"
+        
+        prompt = f"""{self.personalidad}
 
-Confirma de forma natural y VARIADA, luego pregunta por: {siguientes.get(tipo_dato, '')}
+CONTEXTO ACTUAL:
+- Campo que estás pidiendo: {tipo_dato}
+- Lo que escribió el usuario: "{texto_usuario}"
+- Situación: {situacion}
+{contexto_historial}
 
-Opciones de confirmación: {', '.join(ejemplos_confirmacion.get(tipo_dato, ['Perfecto']))}
+TU TAREA: {instruccion}
 
-Genera UNA respuesta única (1 frase corta):"""
+IMPORTANTE:
+- Responde ESPECÍFICAMENTE a lo que el usuario escribió, no uses respuestas genéricas
+- Si el usuario escribió algo gracioso o raro, puedes reaccionar a ello
+- Máximo 2-3 frases
+- Suena como una persona real, no como un bot
+
+Genera SOLO tu mensaje:"""
 
         try:
             response = self.client.chat.completions.create(
                 model="gpt-4o-mini",
                 messages=[
-                    {"role": "system", "content": "Confirmas y preguntas de forma natural y variada."},
+                    {"role": "system", "content": "Eres Lara, una asistente natural y cercana. Respondes como una persona real, adaptándote al contexto específico de cada mensaje."},
                     {"role": "user", "content": prompt}
                 ],
-                temperature=0.9,
-                max_tokens=80
+                temperature=0.95,  # Alta creatividad
+                max_tokens=150,
+                presence_penalty=0.6,  # Evitar repeticiones
+                frequency_penalty=0.4
             )
             
             respuesta = response.choices[0].message.content.strip()
-            print(f"✅ IA CONFIRMA: {respuesta}")
             
-            # Extraer dato limpio
-            dato = self._extraer_dato(tipo_dato, texto, analisis)
+            # Limpiar comillas si las puso
+            respuesta = respuesta.strip('"\'')
             
-            return {
-                'es_valido': True,
-                'dato_extraido': dato,
-                'respuesta_bot': respuesta
-            }
-            
-        except Exception as e:
-            print(f"❌ Error: {e}")
-            dato = self._extraer_dato(tipo_dato, texto, analisis)
-            return {
-                'es_valido': True,
-                'dato_extraido': dato,
-                'respuesta_bot': f"Perfecto. ¿{siguientes.get(tipo_dato, 'Continuemos')}?"
-            }
-    
-    def _pedir_aclaracion_con_ia(self, tipo_dato, texto):
-        """
-        ARREGLADO: Usa IA para pedir aclaración del campo CORRECTO
-        """
-        
-        nombres_campo = {
-            'nombre': 'nombre',
-            'apellidos': 'apellidos',
-            'telefono': 'número de teléfono',
-            'direccion': 'dirección física completa',
-            'email': 'email'
-        }
-        
-        campo = nombres_campo.get(tipo_dato, tipo_dato)
-        
-        prompt = f"""Eres un asistente amable de una Agencia. 
-
-SITUACIÓN:
-El usuario escribió: "{texto}"
-Estás pidiendo: {campo}
-No está claro si es válido.
-
-TU RESPUESTA:
-- Pide amablemente que proporcione su {campo}
-- Sé breve y directo
-- Usa un tono natural
-- IMPORTANTE: Pide SOLO {campo}, no otro campo
-
-Ejemplo:
-"No logro identificar tu {campo}. ¿Podrías dármelo de nuevo?"
-
-Genera SOLO el mensaje (1 frase corta):"""
-
-        try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": "Eres un asistente que pide aclaraciones de forma natural."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7,
-                max_tokens=80
-            )
-            
-            respuesta = response.choices[0].message.content.strip()
-            print(f"❓ IA ACLARACIÓN: {respuesta}")
+            print(f"💬 IA [{tipo_dato}]: {respuesta}")
             return respuesta
             
         except Exception as e:
-            print(f"❌ Error: {e}")
-            return f"No logro identificar tu {campo}. ¿Podrías proporcionármelo de nuevo?"
+            print(f"❌ Error IA: {e}")
+            return self._respuesta_fallback(tipo_dato, analisis)
     
-    def _extraer_dato(self, tipo_dato, texto, analisis):
-        """Extrae y limpia el dato"""
-        if tipo_dato == 'nombre':
-            return texto.split()[0].capitalize()
-        elif tipo_dato == 'apellidos':
-            return texto.title()
-        elif tipo_dato == 'telefono':
-            return analisis.get('tel_limpio', re.sub(r'[^\d+]', '', texto))
-        elif tipo_dato == 'direccion':
-            return texto
-        elif tipo_dato == 'email':
-            return None if analisis.get('es_negativa') else texto.lower()
-        return texto
+    def _respuesta_fallback(self, tipo_dato, analisis):
+        """Respuestas de emergencia si falla la IA"""
+        if analisis['es_valido']:
+            siguientes = {
+                'nombre': '¿Y tus apellidos?',
+                'apellidos': '¿Me das tu teléfono?',
+                'telefono': '¿Cuál es tu dirección completa?',
+                'direccion': '¿Tienes email? Si no, dime "no"',
+                'email': '¡Perfecto, tengo todos tus datos! Gracias 😊'
+            }
+            return f"Genial. {siguientes.get(tipo_dato, '')}"
+        else:
+            campos = {
+                'nombre': 'tu nombre',
+                'apellidos': 'tus apellidos', 
+                'telefono': 'tu número de teléfono',
+                'direccion': 'tu dirección completa',
+                'email': 'tu email'
+            }
+            return f"Perdona, no pillé eso. ¿Me dices {campos.get(tipo_dato, 'el dato')}?"
     
     def generar_saludo_inicial(self, nombre_usuario=""):
-        """Saludo inicial"""
+        """Saludo inicial personalizado"""
+        saludos = [
+            "¡Hola! 👋 Soy Lara, de La Agencia. Necesito pedirte unos datos rápidos. ¿Cómo te llamas?",
+            "¡Hey! 👋 Soy Lara. Voy a pedirte algunos datos para poder ayudarte. Empezamos por lo básico: ¿tu nombre?",
+            "¡Buenas! Soy Lara, tu asistente de La Agencia 😊 Para continuar necesito algunos datos. ¿Me dices tu nombre?"
+        ]
+        
         if nombre_usuario:
-            return f"¡Hola, {nombre_usuario}! 👋\n\nSoy el asistente virtual de La Agencia. Para poder ayudarte, necesito recopilar algunos datos.\n\n¿Podrías decirme tu nombre?"
-        return "¡Hola! 👋\n\nSoy el asistente virtual de La Agencia. Para poder ayudarte, necesito recopilar algunos datos.\n\n¿Podrías decirme tu nombre?"
+            return f"¡Hola, {nombre_usuario}! 👋 Soy Lara. Necesito actualizar algunos datos. ¿Podrias proporcionarme tu nombre?"
+        
+        return random.choice(saludos)
+    
+    def generar_despedida(self, nombre_usuario, datos_recopilados):
+        """Despedida personalizada al terminar"""
+        prompt = f"""{self.personalidad}
+
+El usuario {nombre_usuario} acaba de completar el formulario con estos datos:
+- Nombre: {datos_recopilados.get('nombre', 'N/A')}
+- Apellidos: {datos_recopilados.get('apellidos', 'N/A')}
+- Teléfono: {datos_recopilados.get('telefono', 'N/A')}
+- Dirección: {datos_recopilados.get('direccion', 'N/A')}
+- Email: {datos_recopilados.get('email', 'No tiene')}
+
+Genera una despedida corta y cálida (1-2 frases). Puedes mencionar su nombre."""
+
+        try:
+            response = self.client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": "Eres Lara, despides de forma cálida y natural."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.9,
+                max_tokens=80
+            )
+            return response.choices[0].message.content.strip().strip('"\'')
+        except:
+            return f"¡Listo, {nombre_usuario}! Ya tengo todo. Gracias por tu tiempo 😊"
