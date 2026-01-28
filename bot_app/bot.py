@@ -56,7 +56,7 @@ class TelegramBot:
 
         logger.info(f"Usuario {telegram_id} (@{username}) inició conversación")
 
-        usuario_excel = self.excel_manager.obtener_usuario_por_telegram_id(telegram_id)
+        usuario_excel = self.sheets_manager.obtener_usuario_por_telegram_id(telegram_id)
 
         if usuario_excel and usuario_excel.get("datos_completos"):
             await update.message.reply_text(
@@ -108,7 +108,7 @@ class TelegramBot:
 
         usuario_obj = context.user_data.get("usuario")
         if not usuario_obj:
-            data = self.excel_manager.obtener_usuario_por_telegram_id(
+            data = self.sheets_manager.obtener_usuario_por_telegram_id(
                 update.effective_user.id
             )
             if not data:
@@ -143,7 +143,7 @@ class TelegramBot:
         # CRÍTICO: Solo avanzar si HAY dato extraído
         if resultado.get('es_valido') and resultado.get('dato_extraido'):
             usuario.nombre = resultado['dato_extraido']
-            self.excel_manager.agregar_usuario(usuario.to_dict())
+            self.sheets_manager.agregar_usuario(usuario.to_dict())
             context.user_data['estado'] = self.ESTADOS['ESPERANDO_APELLIDOS']
             logger.info(f"✅ NOMBRE GUARDADO: {usuario.nombre}")
 
@@ -156,7 +156,7 @@ class TelegramBot:
         if resultado.get("es_valido") and resultado.get("dato_extraido"):
             usuario.apellidos = resultado["dato_extraido"]
 
-            self.excel_manager.agregar_usuario(usuario.to_dict())
+            self.sheets_manager.agregar_usuario(usuario.to_dict())
             context.user_data["estado"] = self.ESTADOS["ESPERANDO_TELEFONO"]
 
         await update.message.reply_text(resultado["respuesta_bot"])
@@ -168,7 +168,7 @@ class TelegramBot:
         if resultado.get("es_valido") and resultado.get("dato_extraido"):
             usuario.telefono = resultado["dato_extraido"]
 
-            self.excel_manager.agregar_usuario(usuario.to_dict())
+            self.sheets_manager.agregar_usuario(usuario.to_dict())
             context.user_data["estado"] = self.ESTADOS["ESPERANDO_DIRECCION"]
 
         await update.message.reply_text(resultado["respuesta_bot"])
@@ -180,7 +180,7 @@ class TelegramBot:
         # CRÍTICO: Solo avanzar si HAY dato extraído
         if resultado.get('es_valido') and resultado.get('dato_extraido'):
             usuario.direccion = resultado['dato_extraido']
-            self.excel_manager.agregar_usuario(usuario.to_dict())
+            self.sheets_manager.agregar_usuario(usuario.to_dict())
             context.user_data['estado'] = self.ESTADOS['ESPERANDO_EMAIL']
             logger.info(f"✅ DIRECCIÓN GUARDADA: {usuario.direccion}")
 
@@ -194,7 +194,7 @@ class TelegramBot:
             usuario.email = resultado.get("dato_extraido")
             usuario.datos_completos = True
 
-            self.excel_manager.agregar_usuario(usuario.to_dict())
+            self.sheets_manager.agregar_usuario(usuario.to_dict())
             context.user_data["estado"] = self.ESTADOS["COMPLETADO"]
 
             await update.message.reply_text(

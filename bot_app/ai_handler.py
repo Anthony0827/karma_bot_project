@@ -222,7 +222,7 @@ class AIHandler:
             'email': 'tu correo electrónico (por ejemplo: tunombre@gmail.com). Si no tienes, di "no"'
         }
         
-        prompt = f"""Eres un asistente amable y paciente de Karma Agencia.
+        prompt = f"""Eres un asistente amable y paciente de una Agencia.
 
 SITUACIÓN:
 El usuario escribió: "{texto}"
@@ -231,7 +231,7 @@ El usuario parece confundido o está preguntando qué necesitas.
 
 TU RESPUESTA:
 - Explica de forma clara y amable qué necesitas
-- Da un EJEMPLO concreto: {ejemplos.get(tipo_dato, '')}
+- Da un EJEMPLO concreto(los ejemplos son una orientacion no es necesario que los copies por completo): {ejemplos.get(tipo_dato, '')}
 - Sé breve pero útil
 - Usa un tono empático y cercano
 
@@ -283,7 +283,7 @@ Genera SOLO el mensaje (2-3 frases máximo):"""
         contexto = contextos_error.get(analisis['tipo_error'], f'Error con "{texto}"')
         campo_correcto = nombres_campo.get(tipo_dato, tipo_dato)
         
-        prompt = f"""Eres un asistente amable y con sentido del humor de Karma Agencia.
+        prompt = f"""Eres un asistente amable y con sentido del humor de una Agencia.
 
 SITUACIÓN: {contexto}
 
@@ -294,7 +294,7 @@ TU RESPUESTA:
 - Pide ESPECÍFICAMENTE: {campo_correcto}
 - IMPORTANTE: NO pidas otro campo diferente
 
-Ejemplos de buen tono:
+Ejemplos de buen tono (recuerda que los ejemplos son solo para inspirarte, no los copies textualmente):
 - "Jaja, creo que te confundiste 😅 Necesito tus apellidos, no el teléfono"
 - "Ups, ese parece un email. Necesito tu dirección física (calle, número, ciudad)"
 - "Wow, '{texto}' es creativo 😸, pero necesito tu número de teléfono"
@@ -396,7 +396,7 @@ Genera UNA respuesta única (1 frase corta):"""
         
         campo = nombres_campo.get(tipo_dato, tipo_dato)
         
-        prompt = f"""Eres un asistente amable de Karma Agencia.
+        prompt = f"""Eres un asistente amable de una Agencia. 
 
 SITUACIÓN:
 El usuario escribió: "{texto}"
@@ -450,5 +450,5 @@ Genera SOLO el mensaje (1 frase corta):"""
     def generar_saludo_inicial(self, nombre_usuario=""):
         """Saludo inicial"""
         if nombre_usuario:
-            return f"¡Hola, {nombre_usuario}! 👋\n\nSoy el asistente virtual de Karma Agencia. Para poder ayudarte, necesito recopilar algunos datos.\n\n¿Podrías decirme tu nombre?"
-        return "¡Hola! 👋\n\nSoy el asistente virtual de Karma Agencia. Para poder ayudarte, necesito recopilar algunos datos.\n\n¿Podrías decirme tu nombre?"
+            return f"¡Hola, {nombre_usuario}! 👋\n\nSoy el asistente virtual de La Agencia. Para poder ayudarte, necesito recopilar algunos datos.\n\n¿Podrías decirme tu nombre?"
+        return "¡Hola! 👋\n\nSoy el asistente virtual de La Agencia. Para poder ayudarte, necesito recopilar algunos datos.\n\n¿Podrías decirme tu nombre?"
