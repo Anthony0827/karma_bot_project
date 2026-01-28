@@ -1,7 +1,6 @@
 """
 Bot de Telegram - Lógica Principal
 Gestiona la conversación con usuarios y captura datos mediante IA
-ALMACENAMIENTO: Solo Excel (NO base de datos SQL)
 """
 
 from telegram import Update
