@@ -200,7 +200,7 @@ class TelegramBot:
             await update.message.reply_text(
                 "✅ ¡Perfecto! Todos tus datos han sido registrados.\n\n"
                 "Nuestro equipo se pondrá en contacto contigo pronto.\n"
-                "Gracias por confiar en Karma Agencia."
+                "Gracias por confiar en La Agencia."
             )
             logger.info(f"Formulario completado por {usuario.telegram_id}")
             return
@@ -213,7 +213,7 @@ class TelegramBot:
 
     async def ayuda(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
-            "🤖 *Bot de Karma Agencia*\n\n"
+            "🤖 *Bot de La Agencia*\n\n"
             "/start – Iniciar o reiniciar el registro\n"
             "/ayuda – Mostrar este mensaje\n\n"
             "Solo respóndeme con la información que te voy solicitando 🙂",
