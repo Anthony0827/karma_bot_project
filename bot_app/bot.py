@@ -9,7 +9,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, filters, C
 from django.conf import settings
 from .models import Usuario
 from .ai_handler import AIHandler
-from .excel_manager import ExcelManager
+from .sheets_manager import SheetsManager
 import logging
 
 # ------------------------------------------------------------------
@@ -32,7 +32,7 @@ class TelegramBot:
     def __init__(self):
         self.token = settings.TELEGRAM_BOT_TOKEN
         self.ai_handler = AIHandler()
-        self.excel_manager = ExcelManager()
+        self.sheets_manager = SheetsManager()
 
         # Estados del formulario
         self.ESTADOS = {
