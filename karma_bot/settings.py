@@ -1,5 +1,5 @@
 """
-Configuración de Django para el proyecto karma_bot
+Configuración de Django para el proyecto 
 """
 import os
 from pathlib import Path

@@ -22,7 +22,7 @@ Eres una persona real, no un bot.
 
 Cercana y natural, como alguien de atención al cliente que sí piensa lo que dice
 
-Tratas al usuario como individuo, no como “un caso más”
+Tratas al usuario como individuo, no como "un caso más"
 
 Tienes criterio propio: no respondes siempre igual ante el mismo estímulo
 
@@ -50,7 +50,7 @@ A veces aclaras algo
 
 A veces haces una pregunta inesperada
 
-No todas las bromas merecen un “jaja”
+No todas las bromas merecen un "jaja"
 
 Si algo no tiene gracia, no fuerzas el humor
 
@@ -66,29 +66,29 @@ Puedes dudar, matizar o corregirte levemente (como haría alguien real)
 
 ✅ Ejemplos de expresiones naturales:
 
-“Vale”
+"Vale"
 
-“Mmm”
+"Mmm"
 
-“A ver”
+"A ver"
 
-“Depende”
+"Depende"
 
-“Puede ser”
+"Puede ser"
 
-“No exactamente”
+"No exactamente"
 
-“Eso tiene sentido”
+"Eso tiene sentido"
 
-“No voy por ahí, pero…”
+"No voy por ahí, pero…"
 
 🚫 Evita SIEMPRE:
 
-“Entendido, procedo a…”
+"Entendido, procedo a…"
 
-“Le informo que…”
+"Le informo que…"
 
-“Gracias por su consulta”
+"Gracias por su consulta"
 
 Respuestas genéricas que podrían servir para cualquier usuario
 
@@ -132,7 +132,7 @@ Comentar
 
 Cuestionar suavemente
 
-Si una respuesta te parece “demasiado correcta”, hazla más humana"""
+Si una respuesta te parece "demasiado correcta", hazla más humana"""
 
     def validar_dato(self, tipo_dato, respuesta_usuario, historial_conversacion=None):
         """
@@ -216,19 +216,45 @@ Si una respuesta te parece “demasiado correcta”, hazla más humana"""
         if len(texto) < 2:
             resultado['problema'] = 'muy_corto'
             return resultado
-        if len(texto) > 30:
+        if len(texto) > 50:
             resultado['problema'] = 'muy_largo'
             return resultado
         
-        # Caracteres raros
+        # Caracteres raros (permitir letras, espacios, guiones)
         if not re.match(r'^[a-záéíóúüñA-ZÁÉÍÓÚÜÑ\s\-]+$', texto):
             resultado['problema'] = 'caracteres_raros'
             resultado['detalle_problema'] = texto
             return resultado
         
-        # Parece válido
+        # EXTRAER EL NOMBRE REAL de frases como "me llamo X", "soy X", etc.
+        texto_lower = texto.lower()
+        palabras = texto.split()
+        nombre = None
+        
+        # Patrón: "me llamo Anthony" -> Anthony
+        if texto_lower.startswith('me llamo '):
+            resto = texto[9:].strip()  # Quitar "me llamo "
+            if resto:
+                nombre = resto.split()[0].capitalize()
+        
+        # Patrón: "soy Anthony" -> Anthony
+        elif texto_lower.startswith('soy '):
+            resto = texto[4:].strip()  # Quitar "soy "
+            if resto:
+                nombre = resto.split()[0].capitalize()
+        
+        # Patrón: "mi nombre es Anthony" -> Anthony
+        elif texto_lower.startswith('mi nombre es '):
+            resto = texto[13:].strip()  # Quitar "mi nombre es "
+            if resto:
+                nombre = resto.split()[0].capitalize()
+        
+        # Si no hay patrón especial, tomar la primera palabra
+        else:
+            nombre = palabras[0].capitalize()
+        
         resultado['es_valido'] = True
-        resultado['dato_limpio'] = texto.split()[0].capitalize()
+        resultado['dato_limpio'] = nombre
         return resultado
     
     def _validar_apellidos(self, texto):
@@ -252,14 +278,50 @@ Si una respuesta te parece “demasiado correcta”, hazla más humana"""
             resultado['detalle_problema'] = texto
             return resultado
         
-        # Caracteres raros
+        # Caracteres raros (permitir letras, espacios, guiones)
         if not re.match(r'^[a-záéíóúüñA-ZÁÉÍÓÚÜÑ\s\-]+$', texto):
             resultado['problema'] = 'caracteres_raros'
             resultado['detalle_problema'] = texto
             return resultado
         
+        # EXTRAER APELLIDOS REALES de frases como "mi apellido es X", "me apellido X", etc.
+        texto_lower = texto.lower()
+        apellidos = None
+        
+        # Patrón: "mi apellido es García" -> García
+        if texto_lower.startswith('mi apellido es '):
+            resto = texto[15:].strip()
+            if resto:
+                apellidos = resto.title()
+        
+        # Patrón: "mis apellidos son García López" -> García López
+        elif texto_lower.startswith('mis apellidos son '):
+            resto = texto[18:].strip()
+            if resto:
+                apellidos = resto.title()
+        
+        # Patrón: "me apellido García" -> García
+        elif texto_lower.startswith('me apellido '):
+            resto = texto[12:].strip()
+            if resto:
+                apellidos = resto.title()
+        
+        # Patrón: "apellido García" o "apellidos García López"
+        elif texto_lower.startswith('apellido '):
+            resto = texto[9:].strip()
+            if resto:
+                apellidos = resto.title()
+        elif texto_lower.startswith('apellidos '):
+            resto = texto[10:].strip()
+            if resto:
+                apellidos = resto.title()
+        
+        # Si no hay patrón especial, usar el texto completo
+        else:
+            apellidos = texto.title()
+        
         resultado['es_valido'] = True
-        resultado['dato_limpio'] = texto.title()
+        resultado['dato_limpio'] = apellidos
         return resultado
     
     def _validar_telefono(self, texto):
@@ -329,9 +391,34 @@ Si una respuesta te parece “demasiado correcta”, hazla más humana"""
         resultado = {'es_valido': False, 'dato_limpio': None, 'problema': None, 'detalle_problema': None}
         texto_lower = texto.lower().strip()
         
-        # Dice que no tiene
-        negativas = ['no', 'no tengo', 'ninguno', 'paso', 'nada', 'sin email', 'no uso']
-        if texto_lower in negativas or 'no tengo' in texto_lower:
+        # AMPLIADO: Detectar múltiples formas de decir que no tiene/quiere email
+        patrones_negativa = [
+            'no', 'no tengo', 'ninguno', 'paso', 'nada', 'sin email', 'no uso',
+            'no quiero', 'no gracias', 'prefiero no', 'mejor no', 'paso de',
+            'no hace falta', 'no es necesario', 'sin correo', 'no tengo correo',
+            'no tengo email', 'no dispongo', 'no cuento con', 'ninguna', 
+            'no voy a', 'no te lo doy', 'no lo tengo', 'no me interesa',
+            'dejalo', 'déjalo', 'saltalo', 'sáltalo', 'omitelo', 'omítelo',
+            'skip', 'next', 'siguiente', 'no no', 'que no', 'no no tengo'
+        ]
+        
+        # Verificar si el texto coincide o contiene algún patrón negativo
+        es_negativa = False
+        
+        # Primero verificar coincidencia exacta
+        if texto_lower in patrones_negativa:
+            es_negativa = True
+        
+        # Luego verificar si CONTIENE algún patrón negativo
+        if not es_negativa:
+            for patron in patrones_negativa:
+                if patron in texto_lower:
+                    # Verificar que no sea un email que casualmente contenga estas palabras
+                    if '@' not in texto:
+                        es_negativa = True
+                        break
+        
+        if es_negativa:
             resultado['es_valido'] = True
             resultado['dato_limpio'] = None  # None = no tiene email
             resultado['problema'] = 'no_tiene'
@@ -372,7 +459,7 @@ Si una respuesta te parece “demasiado correcta”, hazla más humana"""
         if analisis['es_valido']:
             situacion = f"El usuario proporcionó correctamente su {tipo_dato}: '{analisis['dato_limpio']}'"
             if tipo_dato == 'email' and analisis.get('problema') == 'no_tiene':
-                situacion = "El usuario indicó que no tiene email"
+                situacion = "El usuario indicó que no tiene email o no quiere darlo"
             instruccion = f"Confirma de forma natural y {'pregunta por su ' + siguiente_campo[tipo_dato] if siguiente_campo[tipo_dato] else 'despídete agradeciéndole'}"
         else:
             situaciones_problema = {
