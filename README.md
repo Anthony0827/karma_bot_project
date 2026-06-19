@@ -31,7 +31,7 @@ Sistema de captación de datos mediante bot de Telegram con inteligencia artific
 
 ```bash
 git clone <tu-repositorio>
-cd karma_bot_project
+cd bot_ia_telegram
 ```
 
 ### 2. Crear entorno virtual
@@ -204,14 +204,14 @@ El bot usa GPT-4o-mini para:
 ## 📁 Estructura del Proyecto
 
 ```
-karma_bot_project/
+bot_ia_telegram/
 ├── manage.py
 ├── requirements.txt
 ├── .env                          # Configuración (NO subir a Git)
 ├── .gitignore
 ├── credentials.json              # Credenciales Google (NO subir a Git)
 │
-├── karma_bot/                    # Configuración Django
+├── bot_ia/                       # Configuración Django
 │   ├── settings.py
 │   ├── urls.py
 │   └── wsgi.py

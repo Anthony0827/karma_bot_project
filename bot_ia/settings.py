@@ -39,7 +39,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-ROOT_URLCONF = 'karma_bot.urls'
+ROOT_URLCONF = 'bot_ia.urls'
 
 TEMPLATES = [
     {
@@ -57,7 +57,7 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = 'karma_bot.wsgi.application'
+WSGI_APPLICATION = 'bot_ia.wsgi.application'
 
 # Base de datos SQLite (NO SE USA en este proyecto - solo Excel)
 # Django lo requiere pero no almacenaremos usuarios aquí

@@ -1,5 +1,5 @@
 """
-WSGI config for karma_bot project.
+WSGI config for bot_ia project.
 
 It exposes the WSGI callable as a module-level variable named ``application``.
 
@@ -11,6 +11,6 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'karma_bot.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'bot_ia.settings')
 
 application = get_wsgi_application()
