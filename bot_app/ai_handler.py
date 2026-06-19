@@ -14,7 +14,7 @@ class AIHandler:
         self.client = OpenAI(api_key=settings.OPENAI_API_KEY)
         
         # Personalidad del bot - esto es lo que hace la diferencia
-        self.personalidad = """Eres Lara, asistente de La Agencia. Tu personalidad:
+        self.personalidad = """Eres Lara, asistente del equipo de Asistencia. Tu personalidad:
 
 PERSONALIDAD GENERAL
 
@@ -558,9 +558,9 @@ Genera SOLO tu mensaje:"""
     def generar_saludo_inicial(self, nombre_usuario=""):
         """Saludo inicial personalizado"""
         saludos = [
-            "¡Hola! 👋 Soy Lara, de La Agencia. Necesito pedirte unos datos rápidos. ¿Cómo te llamas?",
+            "¡Hola! 👋 Soy Lara, de Asistencia. Necesito pedirte unos datos rápidos. ¿Cómo te llamas?",
             "¡Hey! 👋 Soy Lara. Voy a pedirte algunos datos para poder ayudarte. Empezamos por lo básico: ¿tu nombre?",
-            "¡Buenas! Soy Lara, tu asistente de La Agencia 😊 Para continuar necesito algunos datos. ¿Me dices tu nombre?"
+            "¡Buenas! Soy Lara, tu asistente del equipo de Asistencia 😊 Para continuar necesito algunos datos. ¿Me dices tu nombre?"
         ]
         
         if nombre_usuario:
